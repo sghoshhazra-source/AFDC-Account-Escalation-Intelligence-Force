@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Account Intelligence</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="header-bar">
+        <div class="brand">
+          <span class="logo">🧠</span>
+          <div>
+            <div class="title">Account Intelligence Framework</div>
+            <div class="subtitle" id="refreshLabel">Last Refreshed: —</div>
+          </div>
+        </div>
+        <button id="themeToggle" class="pill">🌙 Dark / ☀️ Light</button>
+      </header>
+
+      <section class="sticky-filters">
+        <div class="filter-row">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-tab="Agentforce">Agentforce</button>
+            <button class="tab" data-tab="Data Cloud">Data Cloud</button>
+          </div>
+          <div class="filter-group">
+            <label>Manager</label>
+            <input id="managerFilter" placeholder="Team lead name" />
+          </div>
+          <div class="filter-group">
+            <label>Top</label>
+            <select id="topLimit">
+              <option value="5">5</option>
+              <option value="7">7</option>
+              <option value="10" selected>10</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="status-banner" id="authStatusBanner">
+        <div class="status-card">
+          <strong>Connection status</strong>
+          <p id="statusSummary">Checking session state...</p>
+        </div>
+        <button id="testConnection" class="primary">Test connection</button>
+      </section>
+
+      <main>
+        <section class="panel">
+          <h2>Account Intelligence</h2>
+          <div class="kpi-grid">
+            <div class="kpi-card"><span class="kpi-value">12</span><span>High-risk accounts</span></div>
+            <div class="kpi-card"><span class="kpi-value">8</span><span>Pending escalations</span></div>
+            <div class="kpi-card"><span class="kpi-value">21</span><span>Stale cases</span></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-header">
+            <h2>Top N Account Risk Table</h2>
+            <p>Ranked by open critical cases and account risk signals.</p>
+          </div>
+          <table class="risk-table">
+            <thead>
+              <tr><th>Rank</th><th>Account</th><th>Open Cases</th><th>Priority</th><th>Manager</th></tr>
+            </thead>
+            <tbody id="riskTableBody">
+              <tr><td>1</td><td>Acme Corp</td><td>18</td><td>Level 1</td><td>Priya</td></tr>
+              <tr><td>2</td><td>BlueStar</td><td>14</td><td>Level 2</td><td>Jules</td></tr>
+              <tr><td>3</td><td>Vector</td><td>11</td><td>Level 2</td><td>Mia</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel grid-2col">
+          <div>
+            <div class="section-header"><h2>Top Subject / Description Keywords</h2></div>
+            <div class="card-list" id="patternList">
+              <div class="pattern-card"><strong>Auth Issues</strong><span>Assistance login failed, token refresh errors</span></div>
+              <div class="pattern-card"><strong>Data Sync</strong><span>Records not syncing, failing integrations</span></div>
+              <div class="pattern-card"><strong>Latency</strong><span>Slow response, request timeouts</span></div>
+              <div class="pattern-card"><strong>Agent Failures</strong><span>Bot workflow errors, retry loops</span></div>
+            </div>
+          </div>
+          <div>
+            <div class="section-header"><h2>Case Trend by Pattern</h2></div>
+            <div class="chart-placeholder">Stacked area chart placeholder (7d / 30d / 90d)</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="section-header"><h2>Account Drill-Down Panel</h2></div>
+          <div class="drilldown-panel">
+            <p>Select an account to expand and see trends, open case counts, and escalation history.</p>
+            <button id="openDrilldown" class="secondary">Open drill-down</button>
+          </div>
+        </section>
+
+        <section class="panel insights-footer">
+          <h2>Insights</h2>
+          <p>Accounts with active visibility issues are clustered around authentication failures and Data Cloud sync latency. Use the filters above to narrow by manager, tab, top N, and severity.</p>
+        </section>
+
+        <section class="panel query-builder">
+          <div class="section-header"><h2>SOQL Query Builder</h2></div>
+          <div class="form-grid">
+            <label>Severity levels</label>
+            <select id="severityLevels" multiple>
+              <option value="Level 1 - Critical" selected>Level 1 - Critical</option>
+              <option value="Level 2 - Urgent" selected>Level 2 - Urgent</option>
+              <option value="Level 3 - High">Level 3 - High</option>
+              <option value="Level 4 - Medium">Level 4 - Medium</option>
+            </select>
+
+            <label>Age days threshold</label>
+            <input id="ageDays" type="number" min="1" value="10" />
+
+            <label>Stale update days</label>
+            <input id="staleDays" type="number" min="1" value="2" />
+
+            <label>Escalation limit</label>
+            <input id="escalationLimit" type="number" min="1" value="10" />
+
+            <label>Queue threshold days</label>
+            <input id="queueDays" type="number" min="1" value="3" />
+          </div>
+          <div class="query-actions">
+            <button class="secondary" data-query="highPriorityAccounts">High priority open accounts</button>
+            <button class="secondary" data-query="longOpenCases">Long open cases</button>
+            <button class="secondary" data-query="staleCases">Cases with no update</button>
+            <button class="secondary" data-query="escalatedCases">Escalated cases</button>
+            <button class="secondary" data-query="topEscalations">Top account escalations</button>
+          </div>
+          <pre id="queryOutput" class="query-output">Select a template to preview the query.</pre>
+        </section>
+      </main>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>
