@@ -39,101 +39,61 @@ async function autoDetectSid() {
     console.log('[CSA-BG] org62Result', org62Result);
     console.log('[CSA-BG] orgcsResult', orgcsResult);
 
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs[0];
-    const activeTabUrl = tab?.url || null;
-    const activeOrg = activeTabUrl?.includes('orgcs')
-      ? 'orgcs'
-      : activeTabUrl?.includes('org62')
-      ? 'org62'
-      : null;
-    console.log('[CSA-BG] active tab url', activeTabUrl, 'activeOrg', activeOrg);
-
-    if (activeOrg === 'orgcs' && orgcsResult.value) {
-      console.log('[CSA-BG] selecting orgcs sid based on active tab');
-      return {
-        sid: orgcsResult.value,
-        org: 'orgcs',
-        instanceUrl: normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]),
-        source: 'cookie',
-        sourceUrl: orgcsResult.url
-      };
-    }
-
-    if (activeOrg === 'org62' && org62Result.value) {
-      console.log('[CSA-BG] selecting org62 sid based on active tab');
-      return {
-        sid: org62Result.value,
-        org: 'org62',
-        instanceUrl: normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]),
-        source: 'cookie',
-        sourceUrl: org62Result.url
-      };
-    }
-
-    if (orgcsResult.value) {
-      console.log('[CSA-BG] selecting orgcs sid from cookie fallback');
-      return {
-        sid: orgcsResult.value,
-        org: 'orgcs',
-        instanceUrl: normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]),
-        source: 'cookie',
-        sourceUrl: orgcsResult.url
-      };
+    if (org62Result.value && orgcsResult.value) {
+      const [org62Valid, orgcsValid] = await Promise.all([
+        fetchAuthCheck(normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]), org62Result.value),
+        fetchAuthCheck(normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]), orgcsResult.value)
+      ]);
+      console.log('[CSA-BG] dual cookie auth check', { org62Valid, orgcsValid });
+      if (orgcsValid) {
+        return {
+          sid: orgcsResult.value,
+          org: 'orgcs',
+          instanceUrl: normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]),
+          source: 'cookie',
+          sourceUrl: orgcsResult.url
+        };
+      }
+      if (org62Valid) {
+        return {
+          sid: org62Result.value,
+          org: 'org62',
+          instanceUrl: normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]),
+          source: 'cookie',
+          sourceUrl: org62Result.url
+        };
+      }
     }
 
     if (org62Result.value) {
-      console.log('[CSA-BG] selecting org62 sid from cookie fallback');
-      return {
-        sid: org62Result.value,
-        org: 'org62',
-        instanceUrl: normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]),
-        source: 'cookie',
-        sourceUrl: org62Result.url
-      };
-    }
-
-    if (!activeTabUrl || (!activeTabUrl.includes('salesforce.com') && !activeTabUrl.includes('force.com')) ) {
-      return { sid: null, org: null, instanceUrl: null, activeTabOrigin: null, source: 'none', error: 'Active tab is not a Salesforce page. Open Org62 or OrgCS first.' };
-    }
-
-    const tabOrigin = new URL(tab.url).origin;
-    console.log('[CSA-BG] active tab url', tab.url, 'origin', tabOrigin);
-
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        try { if (window.UserContext?.sessionId) return window.UserContext.sessionId; } catch (_) {}
-        const match = document.cookie.match(/sid=([^;]+)/);
-        return match ? match[1] : null;
+      const isOrg62Valid = await fetchAuthCheck(normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]), org62Result.value);
+      console.log('[CSA-BG] org62 auth check', { isOrg62Valid });
+      if (isOrg62Valid) {
+        return {
+          sid: org62Result.value,
+          org: 'org62',
+          instanceUrl: normalizeInstanceUrl(org62Result.url || ORG62_URLS[0]),
+          source: 'cookie',
+          sourceUrl: org62Result.url
+        };
       }
-    });
-
-    console.log('[CSA-BG] page fallback script results', results);
-    const fallbackSid = results?.[0]?.result || null;
-    if (fallbackSid) {
-      console.log('[CSA-BG] detected sid from active Salesforce page');
-      const org = tab.url.includes('orgcs') ? 'orgcs' : tab.url.includes('org62') ? 'org62' : null;
-      const instanceUrl = org === 'orgcs' ? ORGCS_URLS[0] : ORG62_URLS[0];
-      return {
-        sid: fallbackSid,
-        org,
-        instanceUrl: normalizeInstanceUrl(instanceUrl),
-        activeTabOrigin: tabOrigin,
-        source: 'page',
-        sourceUrl: tabOrigin
-      };
     }
 
-    return {
-      sid: null,
-      org: null,
-      instanceUrl: null,
-      activeTabOrigin: tabOrigin,
-      source: 'page',
-      sourceUrl: tabOrigin,
-      error: 'SID cookie not accessible. Open Salesforce tab or log in and retry.'
-    };
+    if (orgcsResult.value) {
+      const isOrgcsValid = await fetchAuthCheck(normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]), orgcsResult.value);
+      console.log('[CSA-BG] orgcs auth check', { isOrgcsValid });
+      if (isOrgcsValid) {
+        return {
+          sid: orgcsResult.value,
+          org: 'orgcs',
+          instanceUrl: normalizeInstanceUrl(orgcsResult.url || ORGCS_URLS[0]),
+          source: 'cookie',
+          sourceUrl: orgcsResult.url
+        };
+      }
+    }
+
+    return { sid: null, org: null, instanceUrl: null, activeTabOrigin: null, source: 'none', error: 'No Salesforce sid cookie detected. Open Org62 or OrgCS and log in first.' };
   } catch (err) {
     console.error('[CSA-BG] autoDetectSid error:', err);
     return { sid: null, org: null, instanceUrl: null, activeTabOrigin: null, source: 'error', error: err.message };
@@ -148,14 +108,25 @@ async function getSFCookie() {
   return value;
 }
 
-async function fetchAuthCheck(baseUrl) {
+async function fetchAuthCheck(baseUrl, sid) {
   try {
-    const response = await fetch(`${baseUrl}/services/data/v${API_VERSION}/`, {
+    const options = {
       method: 'GET',
-      credentials: 'include'
-    });
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json'
+      }
+    };
+
+    if (sid) {
+      options.headers.Authorization = `Bearer ${sid}`;
+    }
+
+    const response = await fetch(`${baseUrl}/services/data/v${API_VERSION}/`, options);
+    console.log('[CSA-BG] fetchAuthCheck', { url: `${baseUrl}/services/data/v${API_VERSION}/`, status: response.status });
     return response.ok;
   } catch (error) {
+    console.error('[CSA-BG] fetchAuthCheck error', error);
     return false;
   }
 }
@@ -274,8 +245,8 @@ async function testConnection() {
   const org62TabOpen = await isTabOpen(['*://org62.lightning.force.com/*', '*://org62.my.salesforce.com/*']);
   const orgcsTabOpen = await isTabOpen(['*://orgcs.lightning.force.com/*', '*://orgcs.my.salesforce.com/*']);
 
-  const org62Authorized = org62Cookie.value ? await fetchAuthCheck(ORG62_URLS[0]) : false;
-  const orgcsAuthorized = orgcsCookie.value ? await fetchAuthCheck(ORGCS_URLS[0]) : false;
+  const org62Authorized = org62Cookie.value ? await fetchAuthCheck(ORG62_URLS[0], org62Cookie.value) : false;
+  const orgcsAuthorized = orgcsCookie.value ? await fetchAuthCheck(ORGCS_URLS[0], orgcsCookie.value) : false;
 
   const activeOrg = detection.org || (org62Authorized ? 'org62' : orgcsAuthorized ? 'orgcs' : null);
 
@@ -362,33 +333,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
 
       try {
-        let json;
-        let orgTab = null;
-
-        if (detection.org) {
-          orgTab = await findSalesforceTab(detection.org);
-        }
-
-        if (!orgTab) {
-          orgTab = await findSalesforceTab('orgcs') || await findSalesforceTab('org62');
-        }
-
-        const runFromTab = Boolean(orgTab);
-        console.log('[CSA-BG] query dispatch', { detectionOrg: detection.org, effectiveBaseUrl, runFromTab, orgTabUrl: orgTab?.url });
-
-        if (runFromTab) {
-          try {
-            console.log('[CSA-BG] running query via Salesforce tab context');
-            json = await runQueryInSalesforceTab(query, effectiveBaseUrl, detection.org || (orgTab.url.includes('orgcs') ? 'orgcs' : 'org62'));
-            console.log('[CSA-BG] runQueryInSalesforceTab result', json?.records?.length);
-          } catch (tabError) {
-            console.warn('[CSA-BG] runQueryInSalesforceTab failed, falling back to bearer token', tabError);
-            json = await querySOQL(detection.sid, effectiveBaseUrl, query);
-          }
-        } else {
-          console.log('[CSA-BG] running query via bearer token fallback');
-          json = await querySOQL(detection.sid, effectiveBaseUrl, query);
-        }
+        console.log('[CSA-BG] running query via cookie SID auth', { effectiveBaseUrl, sidPreview: detection.sid?.slice(0, 8) + '...' });
+        const json = await querySOQL(detection.sid, effectiveBaseUrl, query);
         sendResponse({ result: json, detectedOrg: detection.org, detectedInstanceUrl: effectiveBaseUrl });
       } catch (error) {
         console.error('[CSA-BG] runQuery error', error);
