@@ -133,8 +133,16 @@
             <button class="secondary" data-query="staleCases">Cases with no update</button>
             <button class="secondary" data-query="escalatedCases">Escalated cases</button>
             <button class="secondary" data-query="topEscalations">Top account escalations</button>
+            <button class="secondary" data-query="issueClusters">Issue cluster query</button>
           </div>
           <pre id="queryOutput" class="query-output">Select a template to preview the query.</pre>
+
+          <div class="claude-section">
+            <label>Claude API key</label>
+            <input id="claudeApiKey" type="password" placeholder="Enter Claude API key" autocomplete="off" />
+            <button id="issueClusters" class="secondary">Run issue clustering</button>
+            <pre id="issueClusterOutput" class="query-output">Issue clusters appear here.</pre>
+          </div>
         </section>
       </main>
     </div>

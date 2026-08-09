@@ -5,9 +5,8 @@
   "description": "Salesforce account intelligence dashboard with session authorization and query templates.",
   "permissions": ["cookies", "tabs", "storage", "alarms"],
   "host_permissions": [
-    "https://orgcs.my.salesforce.com/*",
-    "https://gus.my.salesforce.com/*",
-    "https://gus.lightning.force.com/*"
+    "https://org62.lightning.force.com/*",
+    "https://eng-ai-model-gateway.sfproxy.devx-preprod.aws-esvc1-useast2.aws.sfdc.cl/*"
   ],
   "background": {
     "service_worker": "background.js"

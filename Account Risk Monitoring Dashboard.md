@@ -47,5 +47,15 @@ SCOPE TOGGLE (used by P4, P6, P7):  ( ● Red Account ) ( ○ Momentum — OrgCS
 
 ALL PANELS also exclude Japan shift/timezone cases (both orgs):
   AND Preferred_Shift__c != 'JP'
-  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo))
+
+## Prototype implementation
+This workspace includes a Chrome extension prototype built from the dashboard design and `queries.md` templates.
+
+- `background.js` now targets `https://org62.lightning.force.com/` for Salesforce session checks.
+- `popup.js` generates org62 SOQL queries using the same product filters and non-JP rule.
+- `popup.html` exposes a Claude API key field and issue cluster runner.
+- `queries.md` is the source for query templates, org62 filters, and latency-aware limit=10 behavior.
+
+Design reference: ![Prototype](Gemini_Generated_Image_dfbptldfbptldfbp.png)
 
