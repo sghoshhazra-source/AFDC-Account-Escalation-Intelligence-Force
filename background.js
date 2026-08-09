@@ -1,4 +1,5 @@
-const SF_BASE_URL = 'https://org62.lightning.force.com';
+const ORG62_URLS = ['https://org62.lightning.force.com', 'https://org62.my.salesforce.com'];
+const ORGCS_URLS = ['https://orgcs.lightning.force.com', 'https://orgcs.my.salesforce.com'];
 const HEARTBEAT_ALARM = 'auth-heartbeat';
 const clusterCache = new Map();
 
@@ -10,10 +11,20 @@ function getCookie(url, name) {
   });
 }
 
+async function getCookieFromUrls(urls, name) {
+  for (const url of urls) {
+    const value = await getCookie(url, name);
+    if (value) {
+      return { value, url };
+    }
+  }
+  return { value: null, url: null };
+}
+
 async function getSFCookie() {
-  const value = await getCookie(SF_BASE_URL, 'sid');
+  const { value } = await getCookieFromUrls(ORG62_URLS, 'sid');
   if (!value) {
-    throw new Error('Not authenticated. Please log in to org62.lightning.force.com first.');
+    throw new Error('Not authenticated. Please log in to org62. Open org62 and log in first.');
   }
   return value;
 }
@@ -78,14 +89,22 @@ async function isTabOpen(urlPatterns) {
 }
 
 async function testConnection() {
-  const sfCookie = await getCookie(SF_BASE_URL, 'sid');
-  const sfTabOpen = await isTabOpen(['*://org62.lightning.force.com/*']);
-  const sfAuthorized = sfCookie ? await fetchAuthCheck(SF_BASE_URL) : false;
+  const org62Cookie = await getCookieFromUrls(ORG62_URLS, 'sid');
+  const orgcsCookie = await getCookieFromUrls(ORGCS_URLS, 'sid');
+
+  const org62TabOpen = await isTabOpen(['*://org62.lightning.force.com/*', '*://org62.my.salesforce.com/*']);
+  const orgcsTabOpen = await isTabOpen(['*://orgcs.lightning.force.com/*', '*://orgcs.my.salesforce.com/*']);
+
+  const org62Authorized = org62Cookie.value ? await fetchAuthCheck(ORG62_URLS[0]) : false;
+  const orgcsAuthorized = orgcsCookie.value ? await fetchAuthCheck(ORGCS_URLS[0]) : false;
 
   return {
-    sfCookieExists: Boolean(sfCookie),
-    sfTabOpen,
-    sfAuthorized,
+    org62CookieExists: Boolean(org62Cookie.value),
+    orgcsCookieExists: Boolean(orgcsCookie.value),
+    org62TabOpen,
+    orgcsTabOpen,
+    org62Authorized,
+    orgcsAuthorized,
     lastChecked: new Date().toISOString()
   };
 }
@@ -111,16 +130,20 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+chrome.action.onClicked.addListener(() => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'getAuthStatus') {
     chrome.storage.local.get('authStatus', (data) => {
       sendResponse(data.authStatus ?? {
-        sfCookieExists: false,
-        gusCookieExists: false,
-        sfTabOpen: false,
-        gusTabOpen: false,
-        sfAuthorized: false,
-        gusAuthorized: false,
+        org62CookieExists: false,
+        orgcsCookieExists: false,
+        org62TabOpen: false,
+        orgcsTabOpen: false,
+        org62Authorized: false,
+        orgcsAuthorized: false,
         lastChecked: null
       });
     });
@@ -130,6 +153,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'runConnectionTest') {
     checkHeartbeat()
       .then((status) => sendResponse(status))
+      .catch((error) => sendResponse({ error: error.message }));
+    return true;
+  }
+
+  if (message?.type === 'runQuery') {
+    const { baseUrl, query } = message;
+    if (!baseUrl || !query) {
+      sendResponse({ error: 'baseUrl and query are required.' });
+      return true;
+    }
+    fetch(`${baseUrl}/services/data/v57.0/query/?q=${encodeURIComponent(query)}`, {
+      method: 'GET',
+      credentials: 'include'
+    })
+      .then(async (resp) => {
+        if (!resp.ok) {
+          const text = await resp.text();
+          throw new Error(`Query failed: ${resp.status} ${resp.statusText} ${text}`);
+        }
+        return resp.json();
+      })
+      .then((json) => sendResponse({ result: json }))
       .catch((error) => sendResponse({ error: error.message }));
     return true;
   }

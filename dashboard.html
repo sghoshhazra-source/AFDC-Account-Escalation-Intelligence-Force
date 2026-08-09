@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Account Intelligence Framework</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page-shell dashboard-shell">
+      <header class="dashboard-header">
+        <div class="dashboard-brand">
+          <img class="dashboard-logo" src="https://via.placeholder.com/36/2563eb/ffffff?text=A" alt="Logo" />
+          <div>
+            <div class="dashboard-title">Account Intelligence Framework</div>
+            <div class="dashboard-subtitle">Last Refreshed: <span id="refreshLabel">—</span></div>
+          </div>
+        </div>
+        <div class="dashboard-controls">
+          <div>
+            <div class="dashboard-status" id="statusSummary">Status: checking...</div>
+            <div class="status-latency" id="statusLatency">Latency: —</div>
+          </div>
+          <button id="goOnline" class="secondary">Go Online</button>
+          <button id="goOffline" class="secondary">Go Offline</button>
+          <button id="refreshData" class="secondary">Refresh data</button>
+          <div class="toggle-pill" id="themeToggle">🌙 Dark / ☀️ Light</div>
+          <button id="testConnection" class="primary">Check connection</button>
+        </div>
+      </header>
+
+      <section class="dashboard-tabs">
+        <div class="tab-group">
+          <button class="dashboard-tab active" data-tab="Agentforce">Agentforce</button>
+          <button class="dashboard-tab" data-tab="Data Cloud">Data Cloud</button>
+        </div>
+        <div class="dashboard-top-n">Select Top N:
+          <button class="top-button" data-limit="5">5</button>
+          <button class="top-button" data-limit="7">7</button>
+          <button class="top-button active" data-limit="10">10</button>
+        </div>
+      </section>
+
+      <section class="dashboard-actions">
+        <button class="query-button primary active" data-query="topOpenCases">Top open cases</button>
+        <button class="query-button secondary" data-query="highPriorityAccounts">High priority</button>
+        <button class="query-button secondary" data-query="topEscalations">Top escalations</button>
+      </section>
+
+      <main class="dashboard-grid">
+        <section class="kpi-strip">
+          <article class="kpi-card variant-1">
+            <div>Total Risk Accounts</div>
+            <div class="kpi-value">35</div>
+            <button class="secondary small">View Top 10 Details</button>
+          </article>
+          <article class="kpi-card variant-2">
+            <div>Accounts with Most Open Cases</div>
+            <div class="kpi-value">42</div>
+            <button class="secondary small">View Top 10 Details</button>
+          </article>
+          <article class="kpi-card variant-3">
+            <div>Sev1 Leaders (Past N days)</div>
+            <div class="kpi-value">18</div>
+            <div class="kpi-meta">7d | 30d | 90d</div>
+            <button class="secondary small">View Top 10 Details</button>
+          </article>
+          <article class="kpi-card variant-4">
+            <div>Severity 1/2 by Account Type</div>
+            <div class="kpi-value">25</div>
+            <button class="secondary small">View Top 10 Details</button>
+          </article>
+          <article class="kpi-card variant-5">
+            <div>Most Escalated Accounts</div>
+            <div class="kpi-value">21</div>
+            <button class="secondary small">View Top 10 Details</button>
+          </article>
+        </section>
+
+        <section class="table-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Top 10: Accounts with Most Open Cases</h2>
+              <p>Filters: Agentforce | Top 10</p>
+            </div>
+          </div>
+          <table class="risk-table">
+            <thead id="dashboardTableHeader">
+              <tr><th>Rank</th><th>Account Name</th><th>Account ID</th><th>Metric</th><th>Value</th></tr>
+            </thead>
+            <tbody id="dashboardTableBody">
+              <tr><td colspan="5">Loading data...</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section class="panel grid-2col">
+          <div class="pattern-card-panel">
+            <div class="panel-header"><h2>Key Pattern Intelligence</h2></div>
+            <div class="pattern-list">
+              <div class="pattern-item"><strong>Auth Issues</strong><span>Token refresh, login failures</span></div>
+              <div class="pattern-item"><strong>Data Sync</strong><span>Sync errors, failed ingestion</span></div>
+              <div class="pattern-item"><strong>Latency</strong><span>Slow response, timeouts</span></div>
+              <div class="pattern-item"><strong>Agent Failures</strong><span>Workflow crashes, retry loops</span></div>
+            </div>
+          </div>
+          <div class="trend-panel">
+            <div class="panel-header"><h2>Top Issue Trend</h2></div>
+            <div class="chart-placeholder">Stacked area chart placeholder</div>
+          </div>
+        </section>
+
+        <aside class="right-panel">
+          <div class="selected-account-card">
+            <div class="selected-account-header">
+              <div>Selected Account</div>
+              <div class="account-name">Apex Tech</div>
+            </div>
+            <div class="account-metrics">
+              <div><strong>Account:</strong> CloudCom Solutions</div>
+              <div><strong>Recent Cases:</strong> 36,198</div>
+              <div><strong>Major Case Stage:</strong> 1,133</div>
+              <div><strong>Total Score:</strong> 23.517</div>
+            </div>
+            <div class="timeline-section">
+              <h3>Timeline</h3>
+              <div class="timeline-item">Apex 10 Recommendationers — July 22, 2026 AM</div>
+              <div class="timeline-item">Apex 10 Recommendationers — July 22, 2026 AM</div>
+            </div>
+          </div>
+        </aside>
+      </main>
+
+      <section class="claude-panel">
+        <div class="panel-header"><h2>Issue Clustering</h2></div>
+        <div class="claude-controls">
+          <input id="claudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
+          <button id="issueClusters" class="secondary">Run issue clustering</button>
+        </div>
+        <pre id="issueClusterOutput" class="query-output">Issue clusters appear here.</pre>
+      </section>
+    </div>
+    <script src="dashboard.js"></script>
+  </body>
+</html>
