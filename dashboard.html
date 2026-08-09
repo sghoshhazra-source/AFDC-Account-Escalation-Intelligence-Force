@@ -34,6 +34,9 @@
             </div>
             <div class="status-latency" id="statusLatency">Latency: —</div>
           </div>
+          <div class="claude-key-group">
+            <input id="globalClaudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
+          </div>
           <button id="refreshData" type="button" class="secondary">Refresh data</button>
           <button class="toggle-pill" id="themeToggle" type="button">🌙 Dark mode</button>
           <button id="testConnection" type="button" class="primary">Check connection</button>
@@ -68,7 +71,7 @@
         </div>
       </section>
 
-      <section class="dashboard-actions">
+      <section>
         <button class="query-button primary active" data-query="topOpenCases">Top open cases</button>
         <button class="query-button secondary" data-query="highPriorityAccounts">High priority</button>
         <button class="query-button secondary" data-query="topEscalations">Top escalations</button>
@@ -108,8 +111,8 @@
         <section class="table-panel">
           <div class="panel-header">
             <div>
-              <h2>Top 10: Accounts with Most Open Cases</h2>
-              <p>Filters: Agentforce | Top 10</p>
+              <h2 id="panelTitle">Top 10: Accounts with Most Open Cases</h2>
+              <p id="panelFilters">Filters: Agentforce | All Accounts | Top 10 | 7d</p>
             </div>
           </div>
           <table class="risk-table">
@@ -162,7 +165,6 @@
       <section class="claude-panel">
         <div class="panel-header"><h2>Issue Clustering</h2></div>
         <div class="claude-controls">
-          <input id="claudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
           <button id="issueClusters" type="button" class="secondary">Run issue clustering</button>
         </div>
         <div id="clusterTrendChart" class="cluster-trend-chart">Cluster trend chart will render here after clustering.</div>

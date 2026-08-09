@@ -6,7 +6,7 @@ const refreshLabel = document.getElementById('refreshLabel');
 const testConnectionButton = document.getElementById('testConnection');
 const refreshDataButton = document.getElementById('refreshData');
 const themeToggle = document.getElementById('themeToggle');
-const claudeApiKeyInput = document.getElementById('claudeApiKey');
+const globalClaudeApiKeyInput = document.getElementById('globalClaudeApiKey');
 const issueClustersButton = document.getElementById('issueClusters');
 const issueClusterOutput = document.getElementById('issueClusterOutput');
 const clusterTrendChart = document.getElementById('clusterTrendChart');
@@ -144,6 +144,21 @@ LIMIT ${limit}`;
 
 function updateRefreshTime() {
   refreshLabel.textContent = formatLocalTime(new Date().toISOString());
+}
+
+function updatePanelSummary(queryName, scope, topN, timeRange) {
+  const panelTitle = document.getElementById('panelTitle');
+  const panelFilters = document.getElementById('panelFilters');
+  if (!panelTitle || !panelFilters) return;
+
+  const queryLabels = {
+    topOpenCases: 'Top open cases',
+    highPriorityAccounts: 'High priority',
+    topEscalations: 'Top escalations'
+  };
+
+  panelTitle.textContent = `${queryLabels[queryName] || 'Top results'} — Top ${topN}`;
+  panelFilters.textContent = `Filters: ${getSelectedTabName()} | ${scope === 'all' ? 'All Accounts' : scope === 'momentum' ? 'Momentum' : 'Red Accounts'} | Top ${topN} | ${timeRange}d`;
 }
 
 function formatValue(value) {
@@ -414,7 +429,7 @@ function getSampleClusterCases() {
 }
 
 function runIssueClustering() {
-  const apiKey = claudeApiKeyInput.value.trim();
+  const apiKey = globalClaudeApiKeyInput.value.trim();
   if (!apiKey) {
     issueClusterOutput.textContent = 'Enter Claude API key to run clustering.';
     return;
@@ -451,6 +466,11 @@ function refreshData() {
   }
 
   const queryName = getSelectedQueryName();
+  const topN = getSelectedLimit();
+  const scope = getSelectedScope();
+  const timeRange = getSelectedTimeRange();
+  updatePanelSummary(queryName, scope, topN, timeRange);
+
   const soql = buildQuery(queryName, orgName);
   console.log('[dashboard] refreshData', { orgName, queryName, soqlPreview: soql.slice(0, 120) });
   setLoadingState(true);
@@ -490,6 +510,10 @@ function setupEventHandlers() {
   refreshDataButton.addEventListener('click', () => {
     console.log('[dashboard] refreshData clicked');
     refreshData();
+  });
+
+  globalClaudeApiKeyInput.addEventListener('input', () => {
+    console.log('[dashboard] Claude API key updated');
   });
 
   issueClustersButton.addEventListener('click', () => {
