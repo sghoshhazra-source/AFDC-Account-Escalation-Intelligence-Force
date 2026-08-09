@@ -20,12 +20,22 @@
           <div>
             <div class="dashboard-status status-pill unknown" id="statusSummary">
               <span class="status-icon">⏳</span>
-              <span class="status-label">Checking Salesforce session…</span>
+              <span class="status-label">Salesforce status</span>
+            </div>
+            <div class="org-status-row">
+              <div class="dashboard-status org-status-pill unknown" id="org62StatusSummary">
+                <span class="status-icon">⏺️</span>
+                <span class="status-label">org62</span>
+              </div>
+              <div class="dashboard-status org-status-pill unknown" id="orgcsStatusSummary">
+                <span class="status-icon">⏺️</span>
+                <span class="status-label">orgcs</span>
+              </div>
             </div>
             <div class="status-latency" id="statusLatency">Latency: —</div>
           </div>
           <button id="refreshData" type="button" class="secondary">Refresh data</button>
-          <div class="toggle-pill" id="themeToggle" role="button">🌙 Dark / ☀️ Light</div>
+          <button class="toggle-pill" id="themeToggle" type="button">🌙 Dark mode</button>
           <button id="testConnection" type="button" class="primary">Check connection</button>
         </div>
       </header>
@@ -39,6 +49,22 @@
           <button class="top-button" data-limit="5">5</button>
           <button class="top-button" data-limit="7">7</button>
           <button class="top-button active" data-limit="10">10</button>
+        </div>
+      </section>
+
+      <section class="dashboard-scope-row">
+        <div class="scope-group">
+          <button class="scope-button active" data-scope="all">All Accounts</button>
+          <button class="scope-button" data-scope="momentum">Momentum</button>
+          <button class="scope-button" data-scope="red">Red Accounts</button>
+        </div>
+        <div class="time-range-group">
+          <label for="timeRangeSelect">Time window:</label>
+          <select id="timeRangeSelect">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
         </div>
       </section>
 
@@ -63,13 +89,14 @@
           <article class="kpi-card variant-3">
             <div>Sev1 Leaders (Past N days)</div>
             <div class="kpi-value">18</div>
-            <div class="kpi-meta">7d | 30d | 90d</div>
+            <div class="kpi-meta">7d / 30d / 90d</div>
             <button type="button" class="secondary small view-details-button" data-detail="Sev1 Leaders">View Top 10 Details</button>
           </article>
           <article class="kpi-card variant-4">
-            <div>Severity 1/2 by Account Type</div>
-            <div class="kpi-value">25</div>
-            <button type="button" class="secondary small view-details-button" data-detail="Severity 1/2 by Account Type">View Top 10 Details</button>
+            <div>No Update Cases (past 5 days)</div>
+            <div class="kpi-value">14</div>
+            <div class="kpi-meta">Email/Comment stale</div>
+            <button type="button" class="secondary small view-details-button" data-detail="No Update Cases">View Top 10 Details</button>
           </article>
           <article class="kpi-card variant-5">
             <div>Most Escalated Accounts</div>

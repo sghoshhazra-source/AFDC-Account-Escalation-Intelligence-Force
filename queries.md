@@ -108,6 +108,89 @@ FROM Red_Account__x
 WHERE Red_Account__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
 LIMIT 10
 
+## OrgCS Momentum account query
+In practice this is best done in two steps: first fetch the Account IDs from Case, then query Account records using `IN`.
+
+```
+SELECT Id
+FROM Account
+WHERE AX_Momentum_Account__c = 'Approved'
+  AND Id IN ('001xx000003ABCD','001xx000003EFGH', ...)
+LIMIT 10
+```
+
+Use JavaScript to extract the list of account IDs from the case query and pass them into the Account query.
+
+## Cases with no update in the last 3/2 days
+```
+SELECT Id, CaseNumber, Subject, Status, Priority, OwnerId, CreatedDate
+FROM Case
+WHERE IsClosed = false
+  AND Id NOT IN (
+    SELECT ParentId
+    FROM EmailMessage
+    WHERE MessageDate >= LAST_N_DAYS:3
+  )
+  AND Id NOT IN (
+    SELECT ParentId
+    FROM CaseComment
+    WHERE CreatedDate >= LAST_N_DAYS:2
+  )
+  AND (
+    Cloud__c LIKE '%Agentforce%'
+    OR Cloud__c LIKE '%Data Cloud%'
+    OR Project__c LIKE '%Agentforce%'
+    OR Project__c LIKE '%Data Cloud%'
+  )
+  AND Severity_Level__c IN('Level 1 - Critical','Level 2 - Urgent')
+ORDER BY CreatedDate ASC
+LIMIT 10
+```
+
+Load this once when the user clicks Agentforce or Data Cloud for the first time.
+
+## Org62 risk assessment detail query
+Use JavaScript to compute the distinct account count in the UI rather than in SOQL.
+
+```
+SELECT Id, Name, Account_ID__c, Account_Name__c,
+       At_Risk_Status__c, At_Risk_Attrition_Reason__c,
+       Key_Risk_Category__c, Final_Risk_Cat__c,
+       Reason_Code__c, Sub_Reason_Code__c,
+       Risk_Detail__c, Risk_Factors__c, Renewal_Risks__c, Risk_Mitigation_Plan__c,
+       Attrition_Amount__c, Original_Attrit_Estimate__c,
+       Revised_Original_Attrit_Estimate__c, Saved_Amount__c,
+       Forecasted_Change_in_ACV__c,
+       Assessment_Date__c, Assessment_Status__c
+FROM Renewal_Risk_Assessment__c
+WHERE Account_ID__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
+  AND At_Risk_Status__c != null
+ORDER BY Assessment_Date__c DESC
+```
+
+Compute the distinct `Account_ID__c` count in JS and display the top N records in the side panel.
+
+## Top N account IDs
+Use the existing top-N selector to load the top accounts across filters.
+
+- First scope: Agentforce or Data Cloud
+- Second scope: All Accounts / Momentum / Red Accounts
+
+Use JavaScript to apply both scopes in the panel query as the user switches.
+
+## Panel 1 — Total Risk Accounts
+Load more data in the side panel on click of View Details. Show the total count of distinct accounts and top N risk assessment rows with their risk labels.
+
+## Top issue trend
+Cluster the Subject + Description of the top N accounts using Claude API, then render the result as a chart or summary for the side panel.
+
+## Top escalations
+Show `Escalation_Reason__c` values and cluster top escalation reasons with time-series trend data in the side panel.
+
+## Notes
+- The dashboard should use the same top-N input for account selection.
+- Highlight cases with no update in the last 3 days in the detail panel.
+- For the no-update panel, use 5 days as the display label but the underlying query uses 3 days for emails and 2 days for comments.
 
 ## P2 — Top Open Cases by Account (KPI → Top 10)
 

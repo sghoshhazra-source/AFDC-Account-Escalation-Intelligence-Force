@@ -49,6 +49,15 @@ ALL PANELS also exclude Japan shift/timezone cases (both orgs):
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo))
 
+## Org status indicators for external users
+This dashboard now shows live org connection health for both org62 and orgcs using simple status icons:
+
+- 🟢 online — the org tab is open and authenticated
+- 🟡 auth only — a valid session cookie exists but the org tab is not currently open
+- 🔴 offline — no valid Salesforce session was detected for that org
+
+These indicators help external users confirm whether the extension can query the org before refreshing data.
+
 ## Prototype implementation
 This workspace includes a Chrome extension prototype built from the dashboard design and `queries.md` templates.
 

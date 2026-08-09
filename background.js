@@ -2,6 +2,7 @@ const API_VERSION = '65.0';
 const ORG62_URLS = ['https://org62.my.salesforce.com', 'https://org62.lightning.force.com'];
 const ORGCS_URLS = ['https://orgcs.my.salesforce.com', 'https://orgcs.lightning.force.com'];
 const HEARTBEAT_ALARM = 'auth-heartbeat';
+const HEARTBEAT_INTERVAL_MIN = 2;
 const clusterCache = new Map();
 
 function normalizeInstanceUrl(url) {
@@ -237,32 +238,42 @@ async function isTabOpen(urlPatterns) {
   return tabs.length > 0;
 }
 
-async function testConnection() {
-  const detection = await autoDetectSid();
-  const org62Cookie = await getCookieFromUrls(ORG62_URLS, 'sid');
-  const orgcsCookie = await getCookieFromUrls(ORGCS_URLS, 'sid');
+async function checkOrgStatus(orgType) {
+  const urls = orgType === 'orgcs' ? ORGCS_URLS : ORG62_URLS;
+  const urlPatterns = urls.map((url) => url.replace(/^https?:\/\//, '*://') + '/*');
+  const tabOpen = await isTabOpen(urlPatterns);
+  const cookieResult = await getCookieFromUrls(urls, 'sid');
+  const cookieExists = Boolean(cookieResult.value);
+  let authorized = false;
 
-  const org62TabOpen = await isTabOpen(['*://org62.lightning.force.com/*', '*://org62.my.salesforce.com/*']);
-  const orgcsTabOpen = await isTabOpen(['*://orgcs.lightning.force.com/*', '*://orgcs.my.salesforce.com/*']);
-
-  const org62Authorized = org62Cookie.value ? await fetchAuthCheck(ORG62_URLS[0], org62Cookie.value) : false;
-  const orgcsAuthorized = orgcsCookie.value ? await fetchAuthCheck(ORGCS_URLS[0], orgcsCookie.value) : false;
-
-  const activeOrg = detection.org || (org62Authorized ? 'org62' : orgcsAuthorized ? 'orgcs' : null);
+  if (cookieExists) {
+    authorized = await fetchAuthCheck(normalizeInstanceUrl(cookieResult.url || urls[0]), cookieResult.value);
+  }
 
   return {
-    sid: detection.sid,
-    detectedOrg: detection.org,
-    instanceUrl: detection.instanceUrl,
-    org62CookieExists: Boolean(org62Cookie.value),
-    orgcsCookieExists: Boolean(orgcsCookie.value),
-    org62TabOpen,
-    orgcsTabOpen,
-    org62Authorized,
-    orgcsAuthorized,
+    org: orgType,
+    tabOpen,
+    cookieExists,
+    authorized,
+    instanceUrl: normalizeInstanceUrl(cookieResult.url || urls[0]),
+    lastChecked: new Date().toISOString()
+  };
+}
+
+async function testConnection() {
+  const [org62Status, orgcsStatus] = await Promise.all([
+    checkOrgStatus('org62'),
+    checkOrgStatus('orgcs')
+  ]);
+
+  const activeOrg = orgcsStatus.authorized ? 'orgcs' : org62Status.authorized ? 'org62' : null;
+
+  return {
+    org62Status,
+    orgcsStatus,
     activeOrg,
     lastChecked: new Date().toISOString(),
-    error: detection.error
+    error: null
   };
 }
 
@@ -277,7 +288,12 @@ async function checkHeartbeat() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 1 });
+  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: HEARTBEAT_INTERVAL_MIN });
+  checkHeartbeat();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: HEARTBEAT_INTERVAL_MIN });
   checkHeartbeat();
 });
 
@@ -295,13 +311,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'getAuthStatus') {
     chrome.storage.local.get('authStatus', (data) => {
       sendResponse(data.authStatus ?? {
-        org62CookieExists: false,
-        orgcsCookieExists: false,
-        org62TabOpen: false,
-        orgcsTabOpen: false,
-        org62Authorized: false,
-        orgcsAuthorized: false,
-        lastChecked: null
+        org62Status: { org: 'org62', tabOpen: false, cookieExists: false, authorized: false, instanceUrl: null, lastChecked: null },
+        orgcsStatus: { org: 'orgcs', tabOpen: false, cookieExists: false, authorized: false, instanceUrl: null, lastChecked: null },
+        activeOrg: null,
+        lastChecked: null,
+        error: null
       });
     });
     return true;

@@ -1,4 +1,6 @@
 const statusSummary = document.getElementById('statusSummary');
+const org62StatusSummary = document.getElementById('org62StatusSummary');
+const orgcsStatusSummary = document.getElementById('orgcsStatusSummary');
 const statusLatency = document.getElementById('statusLatency');
 const refreshLabel = document.getElementById('refreshLabel');
 const testConnectionButton = document.getElementById('testConnection');
@@ -9,8 +11,10 @@ const issueClustersButton = document.getElementById('issueClusters');
 const issueClusterOutput = document.getElementById('issueClusterOutput');
 const clusterTrendChart = document.getElementById('clusterTrendChart');
 const tabButtons = document.querySelectorAll('.dashboard-tab');
+const scopeButtons = document.querySelectorAll('.scope-button');
 const topButtons = document.querySelectorAll('.top-button');
 const queryButtons = document.querySelectorAll('.query-button');
+const timeRangeSelect = document.getElementById('timeRangeSelect');
 const dashboardTableHeader = document.getElementById('dashboardTableHeader');
 const dashboardTableBody = document.getElementById('dashboardTableBody');
 const drawerOverlay = document.getElementById('drawerOverlay');
@@ -47,6 +51,14 @@ function getSelectedLimit() {
   return Number(document.querySelector('.top-button.active')?.dataset.limit) || 10;
 }
 
+function getSelectedScope() {
+  return document.querySelector('.scope-button.active')?.dataset.scope || 'all';
+}
+
+function getSelectedTimeRange() {
+  return Number(timeRangeSelect?.value || 7);
+}
+
 function getActiveProductClause(tabName, orgName) {
   if (tabName === 'Agentforce') {
     return orgName === 'org62'
@@ -61,8 +73,8 @@ function getActiveProductClause(tabName, orgName) {
 
 function chooseAuthorizedOrgName(status) {
   if (status?.activeOrg) return status.activeOrg;
-  if (status?.org62Authorized) return 'org62';
-  if (status?.orgcsAuthorized) return 'orgcs';
+  if (status?.org62Status?.authorized) return 'org62';
+  if (status?.orgcsStatus?.authorized) return 'orgcs';
   return null;
 }
 
@@ -72,13 +84,33 @@ function getOrgBaseUrl(orgName) {
   return null;
 }
 
+function getScopeClause(scope, orgName) {
+  if (scope === 'momentum') {
+    return orgName === 'orgcs'
+      ? "AND Account.AX_Momentum_Account__c = 'Approved'"
+      : '';
+  }
+
+  if (scope === 'red') {
+    return orgName === 'orgcs'
+      ? 'AND Account.Open_Red_Account__c = true'
+      : '';
+  }
+
+  return '';
+}
+
 function buildQuery(queryName, orgName) {
   const limit = getSelectedLimit();
   const tabName = getSelectedTabName();
+  const scope = getSelectedScope();
+  const timeRange = getSelectedTimeRange();
   const filter = getActiveProductClause(tabName, orgName);
+  const scopeClause = getScopeClause(scope, orgName);
   const baseWhere = `WHERE IsClosed = false
   AND ${filter}
-  AND ${NON_JP_FILTER}`;
+  AND ${NON_JP_FILTER}
+  ${scopeClause}`;
 
   switch (queryName) {
     case 'highPriorityAccounts':
@@ -86,6 +118,7 @@ function buildQuery(queryName, orgName) {
 FROM Case
 ${baseWhere}
   AND Severity_Level__c IN('Level 1 - Critical','Level 2 - Urgent')
+  AND CreatedDate = LAST_N_DAYS:${timeRange}
 GROUP BY AccountId, Account.Name
 ORDER BY COUNT(Id) DESC
 LIMIT ${limit}`;
@@ -94,6 +127,7 @@ LIMIT ${limit}`;
 FROM Case
 ${baseWhere}
   AND IsEscalated = true
+  AND CreatedDate = LAST_N_DAYS:${timeRange}
 GROUP BY AccountId, Account.Name
 ORDER BY COUNT(Id) DESC
 LIMIT ${limit}`;
@@ -183,15 +217,38 @@ function getConnectedOrgLabel(status) {
   return 'Not connected to org62/orgcs';
 }
 
+function getOrgStatusIcon(orgStatus) {
+  if (!orgStatus) {
+    return { icon: '⚠️', label: 'unknown', className: 'unknown' };
+  }
+  if (orgStatus.authorized && orgStatus.tabOpen) {
+    return { icon: '🟢', label: `${orgStatus.org} online`, className: 'online' };
+  }
+  if (orgStatus.authorized && !orgStatus.tabOpen) {
+    return { icon: '🟡', label: `${orgStatus.org} auth only`, className: 'authenticated' };
+  }
+  return { icon: '🔴', label: `${orgStatus.org} offline`, className: 'offline' };
+}
+
+function setOrgStatusDisplay(summaryElement, orgStatus) {
+  const statusInfo = getOrgStatusIcon(orgStatus);
+  if (!summaryElement) return;
+
+  summaryElement.className = `dashboard-status org-status-pill ${statusInfo.className}`;
+  summaryElement.innerHTML = `
+    <span class="status-icon">${statusInfo.icon}</span>
+    <span class="status-label">${statusInfo.label}</span>
+  `;
+}
+
 function getStatusIcon(status) {
   if (status?.activeOrg) {
-    return { icon: '🔗', label: `Connected to ${status.activeOrg}`, className: 'connected' };
+    return { icon: '🔗', label: 'Salesforce connected', className: 'connected' };
   }
-  if (status?.org62Authorized || status?.orgcsAuthorized) {
-    const orgName = status.org62Authorized ? 'org62' : 'orgcs';
-    return { icon: '✅', label: `Connected to ${orgName}`, className: 'online' };
+  if (status?.org62Status?.authorized || status?.orgcsStatus?.authorized) {
+    return { icon: '✅', label: 'Salesforce authorized', className: 'online' };
   }
-  return { icon: '⚠️', label: 'Not connected to org62/orgcs', className: 'offline' };
+  return { icon: '⚠️', label: 'No Salesforce session', className: 'offline' };
 }
 
 function updateAuthStatusDisplay(status, latencyMs) {
@@ -203,6 +260,8 @@ function updateAuthStatusDisplay(status, latencyMs) {
     <span class="status-icon">${statusInfo.icon}</span>
     <span class="status-label">${statusInfo.label}</span>
   `;
+  setOrgStatusDisplay(org62StatusSummary, status.org62Status);
+  setOrgStatusDisplay(orgcsStatusSummary, status.orgcsStatus);
   statusLatency.textContent = `Latency: ${latencyMs != null ? `${latencyMs} ms` : '—'}`;
 }
 
@@ -460,8 +519,8 @@ function setupEventHandlers() {
   });
 
   themeToggle.addEventListener('click', () => {
-    console.log('[dashboard] themeToggle clicked');
     document.body.classList.toggle('dark-mode');
+    updateThemeToggleLabel();
   });
 
   drawerClose.addEventListener('click', () => {
@@ -478,7 +537,16 @@ function setupEventHandlers() {
       console.log('[dashboard] tab clicked', button.dataset.tab);
       tabButtons.forEach((btn) => btn.classList.remove('active'));
       button.classList.add('active');
-      updateRefreshTime();
+      refreshData();
+    });
+  });
+
+  scopeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      console.log('[dashboard] scope clicked', button.dataset.scope);
+      scopeButtons.forEach((btn) => btn.classList.remove('active'));
+      button.classList.add('active');
+      refreshData();
     });
   });
 
@@ -491,6 +559,11 @@ function setupEventHandlers() {
     });
   });
 
+  timeRangeSelect?.addEventListener('change', () => {
+    console.log('[dashboard] time range changed', timeRangeSelect.value);
+    refreshData();
+  });
+
   topButtons.forEach((button) => {
     button.addEventListener('click', () => {
       console.log('[dashboard] top button clicked', button.dataset.limit);
@@ -501,9 +574,15 @@ function setupEventHandlers() {
   });
 }
 
+function updateThemeToggleLabel() {
+  const isDark = document.body.classList.contains('dark-mode');
+  themeToggle.textContent = isDark ? '☀️ Light mode' : '🌙 Dark mode';
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   console.log('[dashboard] DOMContentLoaded');
   setupEventHandlers();
+  updateThemeToggleLabel();
   chrome.runtime.sendMessage({ type: 'getAuthStatus' }, (response) => {
     console.log('[dashboard] getAuthStatus response', response);
     if (response) {
