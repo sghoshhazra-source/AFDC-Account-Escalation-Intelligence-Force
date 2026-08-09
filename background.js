@@ -21,6 +21,52 @@ async function getCookieFromUrls(urls, name) {
   return { value: null, url: null };
 }
 
+async function autoDetectSid() {
+  try {
+    const org62Result = await getCookieFromUrls(ORG62_URLS, 'sid');
+    if (org62Result.value) {
+      return { sid: org62Result.value, org: 'org62', instanceUrl: org62Result.url || ORG62_URLS[0] };
+    }
+
+    const orgcsResult = await getCookieFromUrls(ORGCS_URLS, 'sid');
+    if (orgcsResult.value) {
+      return { sid: orgcsResult.value, org: 'orgcs', instanceUrl: orgcsResult.url || ORGCS_URLS[0] };
+    }
+
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs[0];
+    if (!tab?.url?.includes('salesforce.com') && !tab?.url?.includes('force.com')) {
+      return { sid: null, org: null, instanceUrl: null, error: 'Active tab is not a Salesforce page. Open Org62 or OrgCS first.' };
+    }
+
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        try { if (window.UserContext?.sessionId) return window.UserContext.sessionId; } catch (_) {}
+        const match = document.cookie.match(/sid=([^;]+)/);
+        return match ? match[1] : null;
+      }
+    });
+
+    const fallbackSid = results?.[0]?.result || null;
+    if (fallbackSid) {
+      const org = tab.url.includes('orgcs') ? 'orgcs' : tab.url.includes('org62') ? 'org62' : null;
+      const instanceUrl = org === 'orgcs' ? ORGCS_URLS[0] : ORG62_URLS[0];
+      return { sid: fallbackSid, org, instanceUrl };
+    }
+
+    return {
+      sid: null,
+      org: null,
+      instanceUrl: null,
+      error: 'SID cookie not accessible. Open Salesforce tab or log in and retry.'
+    };
+  } catch (err) {
+    console.error('[CSA-BG] autoDetectSid error:', err);
+    return { sid: null, org: null, instanceUrl: null, error: err.message };
+  }
+}
+
 async function getSFCookie() {
   const { value } = await getCookieFromUrls(ORG62_URLS, 'sid');
   if (!value) {
@@ -39,6 +85,62 @@ async function fetchAuthCheck(baseUrl) {
   } catch (error) {
     return false;
   }
+}
+
+async function findSalesforceTab(orgType) {
+  const urlPatterns = orgType === 'orgcs'
+    ? ['*://orgcs.lightning.force.com/*', '*://orgcs.my.salesforce.com/*']
+    : ['*://org62.lightning.force.com/*', '*://org62.my.salesforce.com/*'];
+
+  const tabs = await chrome.tabs.query({ url: urlPatterns });
+  return tabs[0] || null;
+}
+
+async function querySOQL(sid, instanceUrl, soql) {
+  const encoded = encodeURIComponent(soql);
+  const url = `${instanceUrl}/services/data/v59.0/query?q=${encoded}`;
+  console.log('[CSA-BG] querySOQL', { url, sidPreview: sid?.slice(0, 8) + '...' });
+
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${sid}`,
+      'Content-Type': 'application/json'
+    }
+  });
+
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`SOQL query failed (${res.status}): ${text}`);
+  }
+  return JSON.parse(text);
+}
+
+async function runQueryInSalesforceTab(query, instanceUrl, orgType) {
+  const tab = await findSalesforceTab(orgType);
+  if (!tab) {
+    throw new Error(`No open Salesforce tab found for ${orgType || 'org62/orgcs'}. Open the org and retry.`);
+  }
+
+  console.log('[CSA-BG] runQueryInSalesforceTab', { tabId: tab.id, instanceUrl, orgType });
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: async (queryText, url) => {
+      const response = await fetch(`${url}/services/data/v59.0/query/?q=${encodeURIComponent(queryText)}`, {
+        method: 'GET',
+        credentials: 'include'
+      });
+      const text = await response.text();
+      if (!response.ok) {
+        throw new Error(`Query failed: ${response.status} ${response.statusText} ${text}`);
+      }
+      return JSON.parse(text);
+    },
+    args: [query, instanceUrl]
+  });
+
+  return results?.[0]?.result ?? null;
 }
 
 function buildClaudePrompt(cases) {
@@ -89,6 +191,7 @@ async function isTabOpen(urlPatterns) {
 }
 
 async function testConnection() {
+  const detection = await autoDetectSid();
   const org62Cookie = await getCookieFromUrls(ORG62_URLS, 'sid');
   const orgcsCookie = await getCookieFromUrls(ORGCS_URLS, 'sid');
 
@@ -98,14 +201,21 @@ async function testConnection() {
   const org62Authorized = org62Cookie.value ? await fetchAuthCheck(ORG62_URLS[0]) : false;
   const orgcsAuthorized = orgcsCookie.value ? await fetchAuthCheck(ORGCS_URLS[0]) : false;
 
+  const activeOrg = detection.org || (org62Authorized ? 'org62' : orgcsAuthorized ? 'orgcs' : null);
+
   return {
+    sid: detection.sid,
+    detectedOrg: detection.org,
+    instanceUrl: detection.instanceUrl,
     org62CookieExists: Boolean(org62Cookie.value),
     orgcsCookieExists: Boolean(orgcsCookie.value),
     org62TabOpen,
     orgcsTabOpen,
     org62Authorized,
     orgcsAuthorized,
-    lastChecked: new Date().toISOString()
+    activeOrg,
+    lastChecked: new Date().toISOString(),
+    error: detection.error
   };
 }
 
@@ -158,24 +268,31 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'runQuery') {
-    const { baseUrl, query } = message;
-    if (!baseUrl || !query) {
-      sendResponse({ error: 'baseUrl and query are required.' });
-      return true;
-    }
-    fetch(`${baseUrl}/services/data/v57.0/query/?q=${encodeURIComponent(query)}`, {
-      method: 'GET',
-      credentials: 'include'
-    })
-      .then(async (resp) => {
-        if (!resp.ok) {
-          const text = await resp.text();
-          throw new Error(`Query failed: ${resp.status} ${resp.statusText} ${text}`);
-        }
-        return resp.json();
-      })
-      .then((json) => sendResponse({ result: json }))
-      .catch((error) => sendResponse({ error: error.message }));
+    (async () => {
+      const { baseUrl, query } = message;
+      console.log('[CSA-BG] runQuery request', { baseUrl, query });
+      if (!query) {
+        sendResponse({ error: 'query is required.' });
+        return;
+      }
+
+      const detection = await autoDetectSid();
+      console.log('[CSA-BG] autoDetectSid', detection);
+      const effectiveBaseUrl = baseUrl || detection.instanceUrl;
+
+      if (!effectiveBaseUrl || !detection.sid) {
+        sendResponse({ error: detection.error || 'Could not detect a valid Salesforce session. Run connection test and ensure org62/orgcs is open.' });
+        return;
+      }
+
+      try {
+        const json = await querySOQL(detection.sid, effectiveBaseUrl, query);
+        sendResponse({ result: json, detectedOrg: detection.org, detectedInstanceUrl: effectiveBaseUrl });
+      } catch (error) {
+        console.error('[CSA-BG] runQuery error', error);
+        sendResponse({ error: error.message });
+      }
+    })();
     return true;
   }
 

@@ -3,7 +3,7 @@
   "name": "Account Escalation Intelligence",
   "version": "0.1.0",
   "description": "Salesforce account intelligence dashboard with session authorization and query templates.",
-  "permissions": ["cookies", "tabs", "storage", "alarms"],
+  "permissions": ["cookies", "tabs", "scripting", "storage", "alarms"],
   "host_permissions": [
     "https://org62.lightning.force.com/*",
     "https://org62.my.salesforce.com/*",
