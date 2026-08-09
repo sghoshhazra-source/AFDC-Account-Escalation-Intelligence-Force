@@ -20,6 +20,8 @@ const drawerContent = document.getElementById('drawerContent');
 const drawerClose = document.getElementById('drawerClose');
 
 let lastAuthStatus = {};
+let lastQueryRecords = [];
+let lastQueryMeta = null;
 
 const NON_JP_FILTER = "Preferred_Shift__c != 'JP' AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'";
 
@@ -211,12 +213,89 @@ function openDetailsDrawer(title, contentHtml) {
   drawerOverlay.classList.add('visible');
   detailDrawer.classList.add('visible');
   detailDrawer.setAttribute('aria-hidden', 'false');
+
+  const reloadButton = drawerContent.querySelector('.drawer-action-reload');
+  if (reloadButton) {
+    reloadButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      refreshData();
+    });
+  }
+
+  const closeButton = drawerContent.querySelector('.drawer-action-close');
+  if (closeButton) {
+    closeButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      closeDetailsDrawer();
+    });
+  }
+
+  const rowElements = drawerContent.querySelectorAll('.drawer-row');
+  rowElements.forEach((row) => {
+    row.addEventListener('click', () => {
+      const index = Number(row.dataset.index);
+      const record = lastQueryRecords[index];
+      if (!record) return;
+      const detailPanel = drawerContent.querySelector('#drawerRecordDetail');
+      if (detailPanel) {
+        detailPanel.innerHTML = renderRecordDetails(record);
+      }
+    });
+  });
 }
 
 function closeDetailsDrawer() {
   drawerOverlay.classList.remove('visible');
   detailDrawer.classList.remove('visible');
   detailDrawer.setAttribute('aria-hidden', 'true');
+}
+
+function renderDrawerRecords(title, records, meta) {
+  const queryLabel = meta?.queryName ? `${meta.queryName.replace(/([A-Z])/g, ' $1').trim()}` : 'Current query';
+  if (!records || !records.length) {
+    return `
+      <div class="drawer-section">
+        <p>No results are available yet. Run a query to populate the dashboard first.</p>
+      </div>
+    `;
+  }
+
+  const fields = Object.keys(records[0]);
+  const rows = records.slice(0, 10).map((record, index) => {
+    const rowValues = fields.map((field) => `<td>${formatValue(record[field])}</td>`).join('');
+    return `<tr class="drawer-row" data-index="${index}">${rowValues}</tr>`;
+  }).join('');
+
+  return `
+    <div class="drawer-section">
+      <p class="drawer-text">Showing details for <strong>${title}</strong>. Use row selection for record drill-down.</p>
+      <div class="drawer-action-group">
+        <button type="button" class="primary drawer-action-reload">Re-run current query</button>
+        <button type="button" class="secondary drawer-action-close">Close</button>
+      </div>
+    </div>
+    <div class="drawer-section">
+      <div class="drawer-table-wrap">
+        <table class="drawer-table">
+          <thead><tr>${fields.map((field) => `<th>${field}</th>`).join('')}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>
+    <div class="drawer-section drawer-detail-panel" id="drawerRecordDetail">
+      <p>Select a row to inspect details here.</p>
+    </div>
+  `;
+}
+
+function renderRecordDetails(record) {
+  return `
+    <div class="detail-summary">
+      ${Object.entries(record).map(([key, value]) => `
+        <div class="detail-line"><span class="detail-key">${key}</span><span class="detail-value">${formatValue(value)}</span></div>
+      `).join('')}
+    </div>
+  `;
 }
 
 function renderQueryResult(records) {
@@ -232,9 +311,15 @@ function renderQueryResult(records) {
   const fields = Object.keys(records[0]);
   dashboardTableHeader.innerHTML = `<tr>${fields.map(field => `<th>${field}</th>`).join('')}</tr>`;
 
-  records.slice(0, 20).forEach(record => {
+  records.slice(0, 20).forEach((record, index) => {
     const row = document.createElement('tr');
     row.innerHTML = fields.map(field => `<td>${formatValue(record[field])}</td>`).join('');
+    row.classList.add('dashboard-row');
+    row.dataset.index = index;
+    row.addEventListener('click', () => {
+      const detailHtml = renderRecordDetails(record);
+      openDetailsDrawer(`Row ${index + 1} details`, detailHtml);
+    });
     dashboardTableBody.appendChild(row);
   });
 }
@@ -318,10 +403,15 @@ function refreshData() {
 
     if (response?.error) {
       dashboardTableBody.innerHTML = `<tr><td colspan="5">Query error: ${response.error}</td></tr>`;
+      lastQueryRecords = [];
+      lastQueryMeta = null;
       return;
     }
 
-    renderQueryResult(response.result?.records || []);
+    const records = response.result?.records || [];
+    lastQueryRecords = records;
+    lastQueryMeta = { queryName, orgName };
+    renderQueryResult(records);
     updateRefreshTime();
   });
 }
@@ -353,19 +443,18 @@ function setupEventHandlers() {
     button.addEventListener('click', () => {
       const detailKey = button.dataset.detail;
       console.log('[dashboard] detail button clicked', detailKey);
-      const contentHtml = `
-        <p>Context for <strong>${detailKey}</strong>.</p>
-        <ul>
-          <li>Drill into the top 10 records.</li>
-          <li>View session and query response state.</li>
-          <li>Open this panel for more context-driven actions.</li>
-        </ul>
-        <div class="drawer-section">
-          <h4>Quick actions</h4>
-          <button type="button" class="primary">Run query again</button>
-          <button type="button" class="secondary">Export top 10</button>
-        </div>
-      `;
+      const records = lastQueryRecords.length ? lastQueryRecords : [];
+      const contentHtml = records.length
+        ? renderDrawerRecords(detailKey, records, lastQueryMeta)
+        : `
+            <div class="drawer-section">
+              <p class="drawer-text">No query results are loaded yet. Run a query first, then retry this drill-down panel.</p>
+              <div class="drawer-action-group">
+                <button type="button" class="primary drawer-action-reload">Run current query</button>
+                <button type="button" class="secondary drawer-action-close">Close</button>
+              </div>
+            </div>
+          `;
       openDetailsDrawer(detailKey, contentHtml);
     });
   });

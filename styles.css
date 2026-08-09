@@ -162,6 +162,79 @@ body.dark-mode .pill {
   color: #475569;
 }
 
+.drawer-action-group {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.drawer-text {
+  margin-bottom: 14px;
+  color: #334155;
+}
+
+.drawer-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 18px;
+  background: #ffffff;
+}
+
+.drawer-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.drawer-table th,
+.drawer-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+}
+
+.drawer-table thead th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.drawer-row {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.drawer-row:hover {
+  background: #eef2ff;
+}
+
+.drawer-detail-panel {
+  margin-top: 20px;
+  padding: 16px;
+  background: #f8fafc;
+  border-radius: 18px;
+}
+
+.detail-summary {
+  display: grid;
+  gap: 12px;
+}
+
+.detail-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-key {
+  color: #475569;
+  font-weight: 600;
+}
+
+.detail-value {
+  color: #111827;
+  text-align: right;
+}
+
 .drawer-overlay {
   position: fixed;
   inset: 0;
