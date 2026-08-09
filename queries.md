@@ -1,0 +1,309 @@
+## Make sure to cache the redundant queries to improve performance 
+
+
+## Global Tab Filter (applies to every panel)
+
+* **org62 — Agentforce tab:** `Product_Topic__r.Name LIKE '%Agentforce%'`
+* **org62 — Data Cloud tab:** `Product_Topic__r.Name LIKE '%Data Cloud%'`
+* **OrgCS — Agentforce tab:** `(Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')`
+* **OrgCS — Data Cloud tab:** `(Cloud__c LIKE '%Data Cloud%' OR Project__c LIKE '%Data Cloud%')`
+
+Redundant query :
+
+    SELECT AccountId FROM Case
+    WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+      AND Preferred_Shift__c != 'JP'
+      AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+
+
+    SELECT AccountId FROM Case
+    WHERE (Cloud__c LIKE '%Data Cloud%' OR Project__c LIKE '%Data Cloud%')
+      AND Preferred_Shift__c != 'JP'
+      AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+
+For `Renewal_Risk_Assessment__c`-driven panels in org62 (no Product_Topic lookup), scope the product by joining through the account's cases.
+
+**Non-JP filter — apply to every Case query, both orgs:**
+```sql
+AND Preferred_Shift__c != 'JP'
+AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+```
+(`support_available_timezone__c` is labeled "Contact Timezone" in org62; same API name in both orgs.)
+
+## Hyperlink Construction
+
+* **org62 Lightning:** `https://org62.lightning.force.com/lightning/r/Account/{AccountId}/view`
+* **org62 Classic fallback:** `https://org62.my.salesforce.com/{AccountId}`
+* **org62 Case link:** `https://org62.lightning.force.com/lightning/r/Case/{CaseId}/view`
+* **org62 Red Account record:** `https://org62.lightning.force.com/lightning/r/Red_Account__c/{Id}/view`
+* **OrgCS Lightning:** `https://orgcs.lightning.force.com/lightning/r/Account/{AccountId}/view`
+* **OrgCS Classic fallback:** `https://orgcs.my.salesforce.com/{AccountId}`
+* **OrgCS Case link:** `https://orgcs.lightning.force.com/lightning/r/Case/{CaseId}/view`
+* **OrgCS Red Account (external object):** `https://orgcs.lightning.force.com/lightning/r/Red_Account__x/{Id}/view`, or use its built-in `DisplayUrl` field directly.
+
+# Panel-by-Panel Specification
+
+## P1 — Number of Risk Accounts (KPI → Top 10)
+
+`Account_ID__c` is a plain text field (not a true Lookup/Reference type), and SOQL only allows a semi-join subquery `(IN(SELECT...))` when the outer field is an ID/reference field. Since `Account_ID__c` is text, it can't be used that way.
+
+You have to split it into two separate queries and manually feed the results across, like this: 
+
+Step 1 — get the account IDs from Case:
+
+```
+SELECT AccountId FROM Case
+WHERE Product_Topic__r.Name LIKE '%Agentforce%'
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+   ```
+
+  Step 2 — plug those IDs into a literal IN list against the risk object:
+
+```
+SELECT COUNT_DISTINCT(Account_ID__c) riskAccts
+FROM Renewal_Risk_Assessment__c
+WHERE At_Risk_Status__c != null
+AND Account_ID__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
+```
+**OrgCS** — Red Account + Momentum status:
+
+### *Red Account* : 
+
+SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
+FROM Red_Account__x
+
+### *Momentum Account* :
+
+SELECT Id, Name, AX_Momentum_Account__c
+FROM Account
+WHERE  AX_Momentum_Account__c ='Approved'
+----
+
+SELECT Id, Name, AX_Momentum_Account__c
+FROM Account
+WHERE  AX_Momentum_Account__c ='Approved'   AND Id IN (
+    SELECT AccountId FROM Case
+    WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+      AND Preferred_Shift__c != 'JP'
+      AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)')
+LIMIT 10
+
+Allow interactable filters to choose between Red Account and Momentum 
+
+
+#### for red account :
+
+get the Agentforce/non-JP account IDs from Case: (redundant cache it)
+
+SELECT AccountId FROM Case
+WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+
+#### Pass the ids :
+
+SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
+FROM Red_Account__x
+WHERE Red_Account__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
+LIMIT 10
+
+
+## P2 — Top Open Cases by Account (KPI → Top 10)
+
+**Org^2:**
+```soql
+SELECT AccountId, Account.Name, COUNT(Id) openCases
+FROM Case
+WHERE IsClosed = false
+  AND Product_Topic__r.Name LIKE '%Agentforce%'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+
+**OrgCS:**
+```soql
+SELECT AccountId, Account.Name, COUNT(Id) openCases
+FROM Case
+WHERE IsClosed = false
+  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+
+## P3 — Accounts with Most Sev1s per 7d / 30d / 90d 
+
+Make interactable with the time spans 
+
+**org62:**
+```sql
+SELECT AccountId, Account.Name, COUNT(Id) sev1Count
+FROM Case
+WHERE Severity_Level__c = 'Level 1 - Critical'
+  AND CreatedDate = LAST_N_DAYS:7          /* 30 / 90 per toggle */
+  AND Product_Topic__r.Name LIKE '%Agentforce%'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+
+**OrgCS:**
+```sql
+SELECT AccountId, Account.Name, COUNT(Id) sev1Count
+FROM Case
+WHERE Severity_Level__c = 'Level 1 - Critical'
+  AND CreatedDate = LAST_N_DAYS:7
+  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+
+## P4 — Most Open Sev1s / Sev2s by Scope (SCOPE toggle)
+
+**OrgCS base:**
+```sql
+SELECT AccountId, Account.Name, COUNT(Id) sevCount
+FROM Case
+WHERE IsClosed = false
+  AND Severity_Level__c = 'Level 1 - Critical'
+  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+  /* + scope predicate below */
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+OrgCS scope predicates:
+* **Red Account:** `AND Account.Open_Red_Account__c = true`
+* **Momentum Account:** `AND Account.AX_Momentum_Account__c = 'Approved'` (or `IN ('Not Approved','Exited Early')` for at-risk momentum — confirm which with the business)
+* **Risk Account:** not available in OrgCS as an independent signal — would currently overlap Red/Momentum (see Open Questions)
+
+## P5 — Most Escalations by Account
+
+**OrgCS:**
+```soql
+SELECT Id, CaseNumber, Subject, Description, Status, ClosedDate,
+       AccountId, Account.Name, Escalated_Status__c, Escalation_Reason__c,
+       GUS_Investigation_Number__c, Bug__c, IR__c
+FROM Case
+WHERE IsEscalated = true
+  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+ORDER BY Management_Escalation_Count__c DESC NULLS LAST
+LIMIT 50
+```
+KPI/leaderboard version: 
+
+which account has the most cases escalated right now 
+
+```soql
+SELECT AccountId, Account.Name, COUNT(Id) escCases
+FROM Case
+WHERE IsEscalated = true
+  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY COUNT(Id) DESC
+LIMIT 10
+```
+
+which account has racked up the most escalation activity historically
+**OrgCS:**
+
+```soql
+SELECT AccountId, Account.Name, SUM(Management_Escalation_Count__c) totalEscalations
+FROM Case
+WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY AccountId, Account.Name
+ORDER BY SUM(Management_Escalation_Count__c) DESC NULLS LAST
+LIMIT 10
+```
+>>> CREATE A PANEL TO UNDERSTAND THE TREND OF ESCALATION REASON OVER 7d / 30d / 90d 
+
+## P6 — Sev1 Issue Clusters (AI/text clustering + SCOPE toggle) --> Cluster this to top 10 
+
+**OrgCS data pull (full detail incl. comments, matches user's supplied query pattern):**
+```sql
+SELECT
+  Id, CaseNumber, Subject, Status, ClosedDate,
+  Case_Cause__c, Sub_cause__c, CaseRoutingTaxonomy__r.Name,
+  Preferred_Shift__c, support_available_timezone__c,
+  Account.Name, Owner.Name,
+  Description, Escalated_Status__c, Escalation_Reason__c,
+  GUS_Investigation_Number__c, Bug__c, IR__c,
+  (SELECT Id, CommentBody, CreatedDate, IsPublished FROM CaseComments ORDER BY CreatedDate ASC)
+FROM Case
+WHERE Severity_Level__c = 'Level 1 - Critical'
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+  /* + scope predicate (Red / Momentum / Risk) */
+LIMIT 200
+```
+
+**Clustering implementation options (either org, pick one):**
+1. Cluade api -based: send `Subject + Description` to Cluade api with prompt instructions that returns a normalized `issue_theme` label; store on a helper field or summary object; dashboard does `GROUP BY issue_theme`.
+2. External embeddings + clustering: export → embed (sentence-transformer) → cluster (HDBSCAN/k-means) → label clusters via TF-IDF → write `{theme, count, exemplar_case_ids}` to a helper object on schedule.
+3. Lightweight keyword-bucket dictionary as a fast v1 (e.g. "timeout/latency"→Performance, "auth/login/SSO"→Access , Agentforce specific issues (fine tuning , agent latency, coworker )  , data cloud specific issues (retriever , Rag , Companion org ) ).
+
+
+*Panel output:** `Issue Theme | Case Count | Example Accounts (linked)`, sorted by count desc. Recompute nightly.
+
+## P7 — Case Trend with Top Issues (finer-grained keywords)
+
+**Scope:** All / Red / Momentum / Risk (per-org availability as noted above), plus "All" option.
+
+*OrgCS trend:**
+```sql
+SELECT DAY_ONLY(CreatedDate) d, COUNT(Id) c
+FROM Case
+WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CreatedDate = LAST_N_DAYS:90
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+GROUP BY DAY_ONLY(CreatedDate)
+ORDER BY DAY_ONLY(CreatedDate)
+```
+
+Top-issues list reuses the P6 clustering pipeline at finer granularity, across all severities for the selected scope (not just Sev1).
+
+## Reference — org62 equivalent of the user's exact OrgCS-style query
+
+```sql
+SELECT
+  Id, CaseNumber, Subject, Status, ClosedDate,
+  Case_Cause__c, Sub_cause__c, CaseRoutingTaxonomy__r.Name,
+  Case_Owner_Manager_Custom__c, Preferred_Shift__c,
+  support_available_timezone__c,
+  Account.Name, Owner.Name,
+  Description, Escalated_Status__c, Escalation_Reason__c,
+  GUS_Investigation_Number__c, Bug__c, IR__c,
+  (SELECT Id, CommentBody, CreatedDate, IsPublished FROM CaseComments ORDER BY CreatedDate ASC)
+FROM Case
+WHERE CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
+  AND Preferred_Shift__c != 'JP'
+  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+LIMIT 200
+```
+
+---
+
+
+* **Severity, escalation basics, and non-JP filters** — reliable in both orgs, safe to reuse the same query shape.
+* **Agentforce/Data Cloud product filter** — org62 uses `Product_Topic__r.Name`; OrgCS uses `Cloud__c`/`Project__c` (and possibly `CaseRoutingTaxonomy__r.Name` too). Do not swap these between orgs.
+* **Momentum Account** — OrgCS only. Not usable in org62 without adding a new field there.
+* **Risk Account / T-12 Review** — org62 only. Not usable in OrgCS without adding a new object there. This is the source of the Risk-Account-scope overlap problem in OrgCS.
