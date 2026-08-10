@@ -10,10 +10,10 @@ const globalClaudeApiKeyInput = document.getElementById('globalClaudeApiKey');
 const issueClustersButton = document.getElementById('issueClusters');
 const issueClusterOutput = document.getElementById('issueClusterOutput');
 const clusterTrendChart = document.getElementById('clusterTrendChart');
+// References to dashboard control elements.
 const tabButtons = document.querySelectorAll('.dashboard-tab');
-const scopeButtons = document.querySelectorAll('.scope-button');
 const topButtons = document.querySelectorAll('.top-button');
-const queryButtons = document.querySelectorAll('.query-button');
+const scopeButtons = document.querySelectorAll('.scope-button');
 const timeRangeSelect = document.getElementById('timeRangeSelect');
 const dashboardTableHeader = document.getElementById('dashboardTableHeader');
 const dashboardTableBody = document.getElementById('dashboardTableBody');
@@ -43,19 +43,21 @@ function getSelectedTabName() {
   return document.querySelector('.dashboard-tab.active')?.dataset.tab || 'Agentforce';
 }
 
-function getSelectedQueryName() {
-  return document.querySelector('.query-button.active')?.dataset.query || 'topOpenCases';
+function getSelectedScope() {
+  // Return the currently selected scope button value.
+  // Used to apply All Accounts / Momentum / Red Accounts filters.
+  return document.querySelector('.scope-button.active')?.dataset.scope || 'allAccounts';
 }
 
 function getSelectedLimit() {
+  // Return the currently selected top-N limit from the top buttons.
   return Number(document.querySelector('.top-button.active')?.dataset.limit) || 10;
 }
 
-function getSelectedScope() {
-  return document.querySelector('.scope-button.active')?.dataset.scope || 'all';
-}
-
 function getSelectedTimeRange() {
+  // Return the currently selected time range for dynamic queries.
+  // This value is used in queries such as Sev1 Leaders to switch
+  // between LAST_N_DAYS:7, LAST_N_DAYS:30, and LAST_N_DAYS:90.
   return Number(timeRangeSelect?.value || 7);
 }
 
@@ -84,81 +86,106 @@ function getOrgBaseUrl(orgName) {
   return null;
 }
 
-function getScopeClause(scope, orgName) {
+function getScopeFilter(scope, orgName) {
   if (scope === 'momentum') {
-    return orgName === 'orgcs'
-      ? "AND Account.AX_Momentum_Account__c = 'Approved'"
-      : '';
+    return "Account.AX_Momentum_Account__c = 'Approved'";
   }
-
-  if (scope === 'red') {
-    return orgName === 'orgcs'
-      ? 'AND Account.Open_Red_Account__c = true'
-      : '';
-  }
-
+  // Red Accounts is NOT a Case WHERE filter — the `Open_Red_Account__c` field
+  // does not exist. Red accounts live on the `Red_Account__x` external object and
+  // are resolved via a separate two-step flow (see refreshRedAccounts).
   return '';
 }
 
-function buildQuery(queryName, orgName) {
-  const limit = getSelectedLimit();
-  const tabName = getSelectedTabName();
-  const scope = getSelectedScope();
-  const timeRange = getSelectedTimeRange();
+// Maximum number of Account Ids to feed into the Red_Account__x IN clause,
+// to keep the generated SOQL under length/governor limits.
+const MAX_RED_ACCOUNT_IDS = 200;
+
+function buildAccountIdsQuery(orgName, tabName) {
+  // Step 1 of the Red Accounts flow: collect the AccountIds of cases matching the
+  // active product tab and the universal non-JP filter. These Ids are then used to
+  // look up red-account status on the Red_Account__x external object.
   const filter = getActiveProductClause(tabName, orgName);
-  const scopeClause = getScopeClause(scope, orgName);
+  return `SELECT AccountId
+FROM Case
+WHERE ${filter}
+  AND ${NON_JP_FILTER}`;
+}
+
+function buildRedAccountQuery(accountIds, topN) {
+  // Step 2 of the Red Accounts flow: look up red-account records on the
+  // Red_Account__x external object, keyed by the Account Ids from step 1.
+  const idList = accountIds.map((id) => `'${id}'`).join(',');
+  return `SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
+FROM Red_Account__x
+WHERE Red_Account__c IN (${idList})
+ORDER BY Days_Red__c DESC
+LIMIT ${topN}`;
+}
+
+function buildQuery(orgName, scope, topN, timeRange) {
+  // Build the SOQL query from current dashboard state.
+  // This query is driven by:
+  // - the selected product tab (Agentforce / Data Cloud)
+  // - the selected account scope (All Accounts / Momentum / Red Accounts)
+  // - the selected time window (Last 7/30/90 days)
+  // - the current top-N selection
+  // The time range is used to support panels such as "Sev1 Leaders (Past N days)"
+  // by switching the LAST_N_DAYS clause based on user choice.
+  const tabName = getSelectedTabName();
+  const filter = getActiveProductClause(tabName, orgName);
+  const scopeFilter = getScopeFilter(scope, orgName);
+
   const baseWhere = `WHERE IsClosed = false
   AND ${filter}
   AND ${NON_JP_FILTER}
-  ${scopeClause}`;
+  AND CreatedDate = LAST_N_DAYS:${timeRange}` + (scopeFilter ? `\n  AND ${scopeFilter}` : '');
 
-  switch (queryName) {
-    case 'highPriorityAccounts':
-      return `SELECT AccountId, Account.Name, COUNT(Id) highPriorityCount
-FROM Case
-${baseWhere}
-  AND Severity_Level__c IN('Level 1 - Critical','Level 2 - Urgent')
-  AND CreatedDate = LAST_N_DAYS:${timeRange}
-GROUP BY AccountId, Account.Name
-ORDER BY COUNT(Id) DESC
-LIMIT ${limit}`;
-    case 'topEscalations':
-      return `SELECT AccountId, Account.Name, COUNT(Id) escalatedCount
-FROM Case
-${baseWhere}
-  AND IsEscalated = true
-  AND CreatedDate = LAST_N_DAYS:${timeRange}
-GROUP BY AccountId, Account.Name
-ORDER BY COUNT(Id) DESC
-LIMIT ${limit}`;
-    case 'topOpenCases':
-    default:
-      return `SELECT AccountId, Account.Name, COUNT(Id) openCases
+  return `SELECT AccountId, Account.Name, COUNT(Id) openCases
 FROM Case
 ${baseWhere}
 GROUP BY AccountId, Account.Name
 ORDER BY COUNT(Id) DESC
-LIMIT ${limit}`;
-  }
+LIMIT ${topN}`;
 }
 
 function updateRefreshTime() {
   refreshLabel.textContent = formatLocalTime(new Date().toISOString());
 }
 
-function updatePanelSummary(queryName, scope, topN, timeRange) {
+function updatePanelSummary(topN, timeRange) {
   const panelTitle = document.getElementById('panelTitle');
   const panelFilters = document.getElementById('panelFilters');
   if (!panelTitle || !panelFilters) return;
 
-  const queryLabels = {
-    topOpenCases: 'Top open cases',
-    highPriorityAccounts: 'High priority',
-    topEscalations: 'Top escalations'
+  const scopeLabelMap = {
+    allAccounts: 'All Accounts',
+    momentum: 'Momentum',
+    redAccounts: 'Red Accounts'
   };
 
-  panelTitle.textContent = `${queryLabels[queryName] || 'Top results'} — Top ${topN}`;
-  panelFilters.textContent = `Filters: ${getSelectedTabName()} | ${scope === 'all' ? 'All Accounts' : scope === 'momentum' ? 'Momentum' : 'Red Accounts'} | Top ${topN} | ${timeRange}d`;
+  const scopeLabel = scopeLabelMap[getSelectedScope()] || 'All Accounts';
+  panelTitle.textContent = 'Top accounts by open cases — Top ' + topN;
+  panelFilters.textContent = `Filters: ${getSelectedTabName()} | ${scopeLabel} | Top ${topN} | ${timeRange}d`;
+}
+
+// The dashboard refresh logic uses the currently selected time range
+// to generate the SOQL time filter in the query builder.
+// This enables panels like "Sev1 Leaders (Past N days)" to adapt
+// automatically when the user switches between 7/30/90 days.
+
+function loadSavedClaudeKey() {
+  chrome.storage.local.get('claudeApiKey', (data) => {
+    if (data?.claudeApiKey) {
+      globalClaudeApiKeyInput.value = data.claudeApiKey;
+      console.log('[dashboard] loaded saved Claude API key');
+    }
+  });
+}
+
+function saveClaudeKey(value) {
+  chrome.storage.local.set({ claudeApiKey: value }, () => {
+    console.log('[dashboard] saved Claude API key');
+  });
 }
 
 function formatValue(value) {
@@ -456,6 +483,59 @@ function runIssueClustering() {
   });
 }
 
+function runQuery(soql) {
+  // Promise wrapper around the background runQuery message.
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: 'runQuery', query: soql }, (response) => {
+      if (response?.error) {
+        reject(new Error(response.error));
+        return;
+      }
+      resolve(response?.result?.records || []);
+    });
+  });
+}
+
+function finishRefresh(records, meta, startTime) {
+  const latencyMs = Math.round(performance.now() - startTime);
+  statusLatency.textContent = `Latency: ${latencyMs} ms`;
+  lastQueryRecords = records;
+  lastQueryMeta = meta;
+  renderQueryResult(records);
+  updateRefreshTime();
+}
+
+function failRefresh(error, startTime) {
+  const latencyMs = Math.round(performance.now() - startTime);
+  statusLatency.textContent = `Latency: ${latencyMs} ms`;
+  dashboardTableBody.innerHTML = `<tr><td colspan="5">Query error: ${error.message}</td></tr>`;
+  lastQueryRecords = [];
+  lastQueryMeta = null;
+}
+
+async function refreshRedAccounts(orgName, tabName, topN, startTime) {
+  // Two-step Red Accounts flow:
+  //   1. Collect AccountIds of matching cases (product tab + non-JP filter).
+  //   2. Look up red-account status on the Red_Account__x external object.
+  const accountIdsQuery = buildAccountIdsQuery(orgName, tabName);
+  console.log('[dashboard] refreshRedAccounts step 1', { orgName, tabName });
+
+  const caseRecords = await runQuery(accountIdsQuery);
+  const accountIds = [...new Set(
+    caseRecords.map((record) => record.AccountId).filter(Boolean)
+  )].slice(0, MAX_RED_ACCOUNT_IDS);
+
+  if (!accountIds.length) {
+    finishRefresh([], { queryName: 'redAccounts', orgName }, startTime);
+    return;
+  }
+
+  const redAccountQuery = buildRedAccountQuery(accountIds, topN);
+  console.log('[dashboard] refreshRedAccounts step 2', { accountIdCount: accountIds.length });
+  const redRecords = await runQuery(redAccountQuery);
+  finishRefresh(redRecords, { queryName: 'redAccounts', orgName }, startTime);
+}
+
 function refreshData() {
   const startTime = performance.now();
 
@@ -465,34 +545,30 @@ function refreshData() {
     return;
   }
 
-  const queryName = getSelectedQueryName();
-  const topN = getSelectedLimit();
   const scope = getSelectedScope();
+  const tabName = getSelectedTabName();
+  const topN = getSelectedLimit();
   const timeRange = getSelectedTimeRange();
-  updatePanelSummary(queryName, scope, topN, timeRange);
-
-  const soql = buildQuery(queryName, orgName);
-  console.log('[dashboard] refreshData', { orgName, queryName, soqlPreview: soql.slice(0, 120) });
+  updatePanelSummary(topN, timeRange);
   setLoadingState(true);
 
-  chrome.runtime.sendMessage({ type: 'runQuery', query: soql }, (response) => {
-    const latencyMs = Math.round(performance.now() - startTime);
-    console.log('[dashboard] runQuery response', response, 'latencyMs', latencyMs);
-    statusLatency.textContent = `Latency: ${latencyMs} ms`;
+  if (scope === 'redAccounts') {
+    refreshRedAccounts(orgName, tabName, topN, startTime).catch((error) => {
+      console.error('[dashboard] refreshRedAccounts error', error);
+      failRefresh(error, startTime);
+    });
+    return;
+  }
 
-    if (response?.error) {
-      dashboardTableBody.innerHTML = `<tr><td colspan="5">Query error: ${response.error}</td></tr>`;
-      lastQueryRecords = [];
-      lastQueryMeta = null;
-      return;
-    }
+  const soql = buildQuery(orgName, scope, topN, timeRange);
+  console.log('[dashboard] refreshData', { orgName, scope, topN, timeRange, soqlPreview: soql.slice(0, 120) });
 
-    const records = response.result?.records || [];
-    lastQueryRecords = records;
-    lastQueryMeta = { queryName, orgName };
-    renderQueryResult(records);
-    updateRefreshTime();
-  });
+  runQuery(soql)
+    .then((records) => finishRefresh(records, { queryName: scope, orgName }, startTime))
+    .catch((error) => {
+      console.error('[dashboard] refreshData error', error);
+      failRefresh(error, startTime);
+    });
 }
 
 function setupEventHandlers() {
@@ -513,7 +589,8 @@ function setupEventHandlers() {
   });
 
   globalClaudeApiKeyInput.addEventListener('input', () => {
-    console.log('[dashboard] Claude API key updated');
+    const key = globalClaudeApiKeyInput.value.trim();
+    saveClaudeKey(key);
   });
 
   issueClustersButton.addEventListener('click', () => {
@@ -574,15 +651,6 @@ function setupEventHandlers() {
     });
   });
 
-  queryButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      console.log('[dashboard] query button clicked', button.dataset.query);
-      queryButtons.forEach((btn) => btn.classList.remove('active'));
-      button.classList.add('active');
-      refreshData();
-    });
-  });
-
   timeRangeSelect?.addEventListener('change', () => {
     console.log('[dashboard] time range changed', timeRangeSelect.value);
     refreshData();
@@ -606,6 +674,7 @@ function updateThemeToggleLabel() {
 window.addEventListener('DOMContentLoaded', () => {
   console.log('[dashboard] DOMContentLoaded');
   setupEventHandlers();
+  loadSavedClaudeKey();
   updateThemeToggleLabel();
   chrome.runtime.sendMessage({ type: 'getAuthStatus' }, (response) => {
     console.log('[dashboard] getAuthStatus response', response);

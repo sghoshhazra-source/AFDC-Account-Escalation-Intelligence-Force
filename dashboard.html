@@ -56,11 +56,13 @@
       </section>
 
       <section class="dashboard-scope-row">
-        <div class="scope-group">
-          <button class="scope-button active" data-scope="all">All Accounts</button>
-          <button class="scope-button" data-scope="momentum">Momentum</button>
-          <button class="scope-button" data-scope="red">Red Accounts</button>
-        </div>
+        <span class="scope-label">Scope:</span>
+        <button class="scope-button active" data-scope="allAccounts">All Accounts</button>
+        <button class="scope-button" data-scope="momentum">Momentum</button>
+        <button class="scope-button" data-scope="redAccounts">Red Accounts</button>
+      </section>
+
+      <section class="dashboard-time-row">
         <div class="time-range-group">
           <label for="timeRangeSelect">Time window:</label>
           <select id="timeRangeSelect">
@@ -69,12 +71,6 @@
             <option value="90">Last 90 days</option>
           </select>
         </div>
-      </section>
-
-      <section>
-        <button class="query-button primary active" data-query="topOpenCases">Top open cases</button>
-        <button class="query-button secondary" data-query="highPriorityAccounts">High priority</button>
-        <button class="query-button secondary" data-query="topEscalations">Top escalations</button>
       </section>
 
       <main class="dashboard-grid">

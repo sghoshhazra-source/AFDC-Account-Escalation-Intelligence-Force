@@ -3,7 +3,7 @@ This document redesigns the account-risk dashboard into a two-tab, product-scope
 
 *Severity* is a picklist, not a number, in both orgs: Severity_Level__c = Level 1 - Critical, Level 2 - Urgent, Level 3 - High, Level 4 - Medium. “Sev1” = Level 1 - Critical; “Sev2” = Level 2 - Urgent.
 
-“Red Account” is real in both orgs, but implemented differently. org62 has a custom object Red_Account__c (lookup to Account, Stage__c lifecycle). OrgCS instead has an external object Red_Account__x plus an Account.Open_Red_Account__c boolean.
+“Red Account” is real in both orgs, but implemented differently. org62 has a custom object Red_Account__c (lookup to Account, Stage__c lifecycle). OrgCS instead has an external object Red_Account__x whose Red_Account__c field holds the Account Id — there is no Account.Open_Red_Account__c boolean. Red accounts are resolved by first collecting matching case AccountIds, then querying Red_Account__x with Red_Account__c IN (<those AccountIds>).
 
 “Momentum Account” exists ONLY in OrgCS — Account.AX_Momentum_Account__c picklist (Approved, Graduated, Exited Early, Not Approved, Qualifying for Readiness, Pending OU Prioritization). 
 

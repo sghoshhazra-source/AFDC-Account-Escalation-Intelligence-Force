@@ -267,7 +267,7 @@ ORDER BY COUNT(Id) DESC
 LIMIT 10
 ```
 OrgCS scope predicates:
-* **Red Account:** `AND Account.Open_Red_Account__c = true`
+* **Red Account:** NOT a Case predicate — `Account.Open_Red_Account__c` does not exist. Resolve red accounts via a two-step flow: collect matching case `AccountId`s, then query the `Red_Account__x` external object with `Red_Account__c IN (<those AccountIds>)` (see P4 query above).
 * **Momentum Account:** `AND Account.AX_Momentum_Account__c = 'Approved'` (or `IN ('Not Approved','Exited Early')` for at-risk momentum — confirm which with the business)
 * **Risk Account:** not available in OrgCS as an independent signal — would currently overlap Red/Momentum (see Open Questions)
 
