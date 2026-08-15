@@ -77,30 +77,32 @@
         <section class="kpi-strip">
           <article class="kpi-card variant-1">
             <div>Total Risk Accounts</div>
-            <div class="kpi-value">35</div>
-            <button type="button" class="secondary small view-details-button" data-detail="Total Risk Accounts">View Top 10 Details</button>
+            <div class="kpi-value" id="riskKpiValue">—</div>
+            <div class="kpi-meta">org62 only</div>
+            <button type="button" class="secondary small view-details-button" data-detail="Total Risk Accounts">View Top N Details</button>
           </article>
           <article class="kpi-card variant-2">
             <div>Accounts with Most Open Cases</div>
-            <div class="kpi-value">42</div>
-            <button type="button" class="secondary small view-details-button" data-detail="Accounts with Most Open Cases">View Top 10 Details</button>
+            <div class="kpi-value" id="openCasesKpiValue">—</div>
+            <button type="button" class="secondary small view-details-button" data-detail="Accounts with Most Open Cases">View Top N Details</button>
           </article>
           <article class="kpi-card variant-3">
             <div>Sev1 Leaders (Past N days)</div>
-            <div class="kpi-value">18</div>
-            <div class="kpi-meta">7d / 30d / 90d</div>
-            <button type="button" class="secondary small view-details-button" data-detail="Sev1 Leaders">View Top 10 Details</button>
+            <div class="kpi-value" id="sev1KpiValue">—</div>
+            <div class="kpi-meta" id="sev1KpiMeta">Last 7 days</div>
+            <button type="button" class="secondary small view-details-button" data-detail="Sev1 Leaders">View Top N Details</button>
           </article>
           <article class="kpi-card variant-4">
             <div>No Update Cases (past 5 days)</div>
-            <div class="kpi-value">14</div>
+            <div class="kpi-value" id="noUpdateKpiValue">—</div>
             <div class="kpi-meta">Email/Comment stale</div>
-            <button type="button" class="secondary small view-details-button" data-detail="No Update Cases">View Top 10 Details</button>
+            <button type="button" class="secondary small view-details-button" data-detail="No Update Cases">View Top N Details</button>
           </article>
           <article class="kpi-card variant-5">
             <div>Most Escalated Accounts</div>
-            <div class="kpi-value">21</div>
-            <button type="button" class="secondary small view-details-button" data-detail="Most Escalated Accounts">View Top 10 Details</button>
+            <div class="kpi-value" id="escalationsKpiValue">—</div>
+            <div class="kpi-meta">Currently escalated</div>
+            <button type="button" class="secondary small view-details-button" data-detail="Most Escalated Accounts">View Top N Details</button>
           </article>
         </section>
 

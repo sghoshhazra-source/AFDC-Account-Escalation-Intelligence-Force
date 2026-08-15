@@ -101,6 +101,20 @@ async function autoDetectSid() {
   }
 }
 
+async function detectOrgSession(org) {
+  // Resolve a valid session for a specific org (org62 / orgcs) rather than
+  // letting autoDetectSid pick the active org. Used when a query must run
+  // against a particular org — e.g. Renewal_Risk_Assessment__c lives only in
+  // org62, while Momentum/Red-account signals live only in orgcs.
+  const urls = org === 'orgcs' ? ORGCS_URLS : ORG62_URLS;
+  const { value, url } = await getCookieFromUrls(urls, 'sid');
+  if (!value) return null;
+  const instanceUrl = normalizeInstanceUrl(url || urls[0]);
+  const ok = await fetchAuthCheck(instanceUrl, value);
+  if (!ok) return null;
+  return { sid: value, instanceUrl, org, source: 'cookie' };
+}
+
 async function getSFCookie() {
   const { value } = await getCookieFromUrls(ORG62_URLS, 'sid');
   if (!value) {
@@ -139,6 +153,35 @@ async function findSalesforceTab(orgType) {
 
   const tabs = await chrome.tabs.query({ url: urlPatterns });
   return tabs[0] || null;
+}
+
+// Landing URL used when we have to open an org for the user.
+const ORG_HOME_URLS = {
+  org62: 'https://org62.lightning.force.com/',
+  orgcs: 'https://orgcs.lightning.force.com/'
+};
+
+async function ensureOrgTab(orgType, { activate = false } = {}) {
+  // Make sure a tab for the given org is open. If one already exists it is
+  // reused (and optionally focused); otherwise a new background tab is created
+  // so the user can complete login. Returns the tab and whether it was newly
+  // opened. Opening a tab does not by itself establish a session — the user may
+  // still need to log in — so callers should ask the user to retry afterwards.
+  const existing = await findSalesforceTab(orgType);
+  if (existing) {
+    if (activate) {
+      await chrome.tabs.update(existing.id, { active: true });
+      if (existing.windowId != null) {
+        await chrome.windows.update(existing.windowId, { focused: true });
+      }
+    }
+    return { tab: existing, opened: false };
+  }
+
+  const url = ORG_HOME_URLS[orgType] || ORG_HOME_URLS.org62;
+  console.log('[CSA-BG] ensureOrgTab creating tab', { orgType, url, activate });
+  const tab = await chrome.tabs.create({ url, active: activate });
+  return { tab, opened: true };
 }
 
 async function querySOQL(sid, instanceUrl, soql) {
@@ -321,6 +364,25 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === 'openOrgTabs') {
+    (async () => {
+      const targets = Array.isArray(message.orgs) && message.orgs.length
+        ? message.orgs
+        : ['org62', 'orgcs'];
+      const opened = [];
+      for (const target of targets) {
+        try {
+          const { opened: wasOpened } = await ensureOrgTab(target, { activate: targets.length === 1 });
+          if (wasOpened) opened.push(target);
+        } catch (tabErr) {
+          console.error('[CSA-BG] openOrgTabs failed', { target, error: tabErr });
+        }
+      }
+      sendResponse({ opened, requested: targets });
+    })();
+    return true;
+  }
+
   if (message?.type === 'runConnectionTest') {
     checkHeartbeat()
       .then((status) => sendResponse(status))
@@ -330,19 +392,51 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === 'runQuery') {
     (async () => {
-      const { baseUrl, query } = message;
-      console.log('[CSA-BG] runQuery request', { baseUrl, query });
+      const { baseUrl, query, org } = message;
+      console.log('[CSA-BG] runQuery request', { baseUrl, query, org });
       if (!query) {
         sendResponse({ error: 'query is required.' });
         return;
       }
 
-      const detection = await autoDetectSid();
-      console.log('[CSA-BG] autoDetectSid', detection);
+      // When the caller pins a specific org (e.g. org62 for the risk object,
+      // orgcs for Momentum/Red signals) resolve that org's session directly;
+      // otherwise fall back to the auto-detected active org.
+      const detection = org
+        ? await detectOrgSession(org)
+        : await autoDetectSid();
+      console.log('[CSA-BG] session detection', { requestedOrg: org, detection });
+
+      if (!detection || !detection.sid) {
+        // No valid session. Proactively open the org tab(s) the query needs so
+        // the user can log in, rather than making them find the org manually.
+        // A pinned org opens just that one (focused); auto-detect opens whatever
+        // org tabs are missing so a session can be established for either.
+        const orgsToOpen = org ? [org] : ['org62', 'orgcs'];
+        const opened = [];
+        for (const target of orgsToOpen) {
+          try {
+            const { opened: wasOpened } = await ensureOrgTab(target, { activate: Boolean(org) });
+            if (wasOpened) opened.push(target);
+          } catch (tabErr) {
+            console.error('[CSA-BG] ensureOrgTab failed', { target, error: tabErr });
+          }
+        }
+
+        const retryHint = opened.length
+          ? `Opened ${opened.join(' and ')} — log in there, then retry.`
+          : 'Log in to the org tab, then retry.';
+        sendResponse({
+          error: (detection && detection.error) || `No valid Salesforce session${org ? ` for ${org}` : ''}. ${retryHint}`,
+          openedTabs: opened,
+          needsLogin: org ? [org] : orgsToOpen
+        });
+        return;
+      }
       const effectiveBaseUrl = baseUrl || detection.instanceUrl || detection.sourceUrl;
 
-      if (!effectiveBaseUrl || !detection.sid) {
-        sendResponse({ error: detection.error || 'Could not detect a valid Salesforce session. Run connection test and ensure org62/orgcs is open.' });
+      if (!effectiveBaseUrl) {
+        sendResponse({ error: 'Could not resolve a Salesforce instance URL for the query.' });
         return;
       }
 
