@@ -10,97 +10,149 @@
     <div class="page-shell dashboard-shell">
       <header class="dashboard-header">
         <div class="dashboard-brand">
-          <img class="dashboard-logo" src="https://via.placeholder.com/36/2563eb/ffffff?text=A" alt="Logo" />
+          <div class="dashboard-logo" aria-hidden="true">AI</div>
           <div>
             <div class="dashboard-title">Account Intelligence Framework</div>
-            <div class="dashboard-subtitle">Last Refreshed: <span id="refreshLabel">—</span></div>
+            <div class="dashboard-subtitle">Last refreshed <span id="refreshLabel">—</span></div>
           </div>
         </div>
         <div class="dashboard-controls">
-          <div>
+          <div class="control-cluster connection-cluster">
             <div class="dashboard-status status-pill unknown" id="statusSummary">
-              <span class="status-icon">⏳</span>
-              <span class="status-label">Salesforce status</span>
+              <span class="status-dot"></span>
+              <span class="status-label">Checking…</span>
             </div>
             <div class="org-status-row">
               <div class="dashboard-status org-status-pill unknown" id="org62StatusSummary">
-                <span class="status-icon">⏺️</span>
+                <span class="status-dot"></span>
                 <span class="status-label">org62</span>
               </div>
               <div class="dashboard-status org-status-pill unknown" id="orgcsStatusSummary">
-                <span class="status-icon">⏺️</span>
+                <span class="status-dot"></span>
                 <span class="status-label">orgcs</span>
               </div>
             </div>
-            <div class="status-latency" id="statusLatency">Latency: —</div>
           </div>
-          <div class="claude-key-group">
-            <input id="globalClaudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
-            <button id="saveClaudeKey" type="button" class="secondary small">Save key</button>
-            <span id="claudeKeyStatus" class="claude-key-status"></span>
+
+          <div class="control-cluster action-cluster">
+            <div class="claude-key-group">
+              <span class="claude-key-icon" title="Claude API key">🔑</span>
+              <input id="globalClaudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
+              <button id="saveClaudeKey" type="button" class="secondary small">Save</button>
+              <span id="claudeKeyStatus" class="claude-key-status"></span>
+            </div>
+            <button id="refreshData" type="button" class="primary">↻ Refresh data</button>
+            <button class="toggle-pill" id="themeToggle" type="button">🌙 Dark mode</button>
           </div>
-          <button id="refreshData" type="button" class="primary">Refresh data</button>
-          <button class="toggle-pill" id="themeToggle" type="button">🌙 Dark mode</button>
         </div>
       </header>
 
-      <section class="dashboard-tabs">
-        <div class="tab-group">
-          <button class="dashboard-tab active" data-tab="Agentforce">Agentforce</button>
-          <button class="dashboard-tab" data-tab="Data Cloud">Data Cloud</button>
+      <section class="dashboard-toolbar">
+        <div class="toolbar-group product-group">
+          <span class="toolbar-label">Product</span>
+          <div class="segmented tab-group">
+            <button class="dashboard-tab active" data-tab="Agentforce">Agentforce</button>
+            <button class="dashboard-tab" data-tab="Data Cloud">Data Cloud</button>
+          </div>
         </div>
-        <div class="dashboard-top-n">Select Top N:
-          <button class="top-button" data-limit="5">5</button>
-          <button class="top-button" data-limit="7">7</button>
-          <button class="top-button active" data-limit="10">10</button>
+
+        <div class="toolbar-group scope-group">
+          <span class="toolbar-label">Scope</span>
+          <div class="segmented scope-cluster">
+            <button class="scope-button active" data-scope="allAccounts">All Accounts</button>
+            <button class="scope-button" data-scope="momentum">Momentum</button>
+            <button class="scope-button" data-scope="redAccounts">Red Accounts</button>
+          </div>
         </div>
-      </section>
 
-      <section class="dashboard-scope-row">
-        <span class="scope-label">Scope:</span>
-        <button class="scope-button active" data-scope="allAccounts">All Accounts</button>
-        <button class="scope-button" data-scope="momentum">Momentum</button>
-        <button class="scope-button" data-scope="redAccounts">Red Accounts</button>
-      </section>
-
-      <section class="dashboard-time-row">
-        <div class="time-range-group">
-          <label for="timeRangeSelect">Time window:</label>
+        <div class="toolbar-group time-group">
+          <label class="toolbar-label" for="timeRangeSelect">Time window</label>
           <select id="timeRangeSelect">
             <option value="7">Last 7 days</option>
+            <option value="15">Last 15 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
           </select>
+        </div>
+
+        <div class="toolbar-group topn-group">
+          <span class="toolbar-label">Top N <small>(rows on drill-down)</small></span>
+          <div class="segmented top-n-cluster">
+            <button class="top-button" data-limit="5">5</button>
+            <button class="top-button" data-limit="7">7</button>
+            <button class="top-button active" data-limit="10">10</button>
+          </div>
         </div>
       </section>
 
       <main class="dashboard-grid">
         <section class="kpi-strip">
           <article class="kpi-card variant-1">
-            <div>Total Risk Accounts</div>
+            <div class="kpi-card-head">
+              <span class="kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <path d="M12 4.5 3.5 19h17L12 4.5Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M12 10v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle cx="12" cy="16.4" r="1.05" fill="currentColor" />
+                </svg>
+              </span>
+              <div>Total Risk Accounts</div>
+            </div>
             <div class="kpi-value" id="riskKpiValue">—</div>
             <div class="kpi-meta">org62 · click to compute</div>
             <button type="button" class="secondary small view-details-button" data-detail="Total Risk Accounts">View Top N Details</button>
           </article>
           <article class="kpi-card variant-2">
-            <div>Accounts with Most Open Cases</div>
+            <div class="kpi-card-head">
+              <span class="kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <path d="M12 3.5 20.5 8 12 12.5 3.5 8 12 3.5Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M4 12l8 4.5 8-4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M4 16l8 4.5 8-4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <div>Accounts with Most Open Cases</div>
+            </div>
             <div class="kpi-value" id="openCasesKpiValue">—</div>
             <button type="button" class="secondary small view-details-button" data-detail="Accounts with Most Open Cases">View Top N Details</button>
           </article>
           <article class="kpi-card variant-3">
-            <div>Sev1 Leaders (Past N days)</div>
+            <div class="kpi-card-head">
+              <span class="kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <path d="M12 3.5c2.6 3 4.6 5.1 4.6 8.1a4.6 4.6 0 1 1-9.2 0c0-1.4.6-2.6 1.6-3.7.3 1 1 1.8 2 2.1 0-2.4-.5-4.3 1-6.5Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <div>Sev1 Leaders (Past N days)</div>
+            </div>
             <div class="kpi-value" id="sev1KpiValue">—</div>
             <div class="kpi-meta" id="sev1KpiMeta">Last 7 days</div>
             <button type="button" class="secondary small view-details-button" data-detail="Sev1 Leaders">View Top N Details</button>
           </article>
           <article class="kpi-card variant-4">
-            <div>No Update Cases (past 5 days)</div>
+            <div class="kpi-card-head">
+              <span class="kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M12 7.6V12l3 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <div>No Update Cases (past 5 days)</div>
+            </div>
             <div class="kpi-value" id="noUpdateKpiValue">—</div>
             <div class="kpi-meta">Email/Comment stale</div>
             <button type="button" class="secondary small view-details-button" data-detail="No Update Cases">View Top N Details</button>
           </article>
           <article class="kpi-card variant-5">
-            <div>Most Escalated Accounts</div>
+            <div class="kpi-card-head">
+              <span class="kpi-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <path d="M4 15l4.5-4.5 3 3L19 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <path d="M14.5 6H19v4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <div>Most Escalated Accounts</div>
+            </div>
             <div class="kpi-value" id="escalationsKpiValue">—</div>
             <div class="kpi-meta">Currently escalated</div>
             <button type="button" class="secondary small view-details-button" data-detail="Most Escalated Accounts">View Top N Details</button>
@@ -109,9 +161,18 @@
 
         <section class="table-panel collapsible-section" id="topAccountsSection">
           <div class="panel-header">
-            <div>
-              <h2 id="panelTitle">Top Cross-KPI Accounts</h2>
-              <p id="panelFilters">Accounts that recur across every KPI for the current scope.</p>
+            <div class="panel-heading">
+              <span class="panel-hero-art hero-accent-blue" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                  <path d="M4 20V10M9.3 20V5M14.7 20v-7.5M20 20V8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle cx="9.3" cy="5" r="1.4" fill="currentColor" />
+                  <circle cx="14.7" cy="12.5" r="1.4" fill="currentColor" />
+                </svg>
+              </span>
+              <div>
+                <h2 id="panelTitle">Top Cross-KPI Accounts</h2>
+                <p id="panelFilters">Accounts that recur across every KPI for the current scope.</p>
+              </div>
             </div>
             <button type="button" class="secondary" id="toggleTopAccounts" aria-expanded="false">Show top accounts by scope</button>
           </div>
@@ -123,7 +184,7 @@
             <div id="topAccountsChart" class="cross-kpi-chart hidden"></div>
             <table class="risk-table hidden" id="topAccountsTable">
               <thead id="dashboardTableHeader">
-                <tr><th>Rank</th><th>Account</th><th>Appears in</th><th>KPIs</th></tr>
+                <tr><th>Rank</th><th>Account Name</th><th>Account ID</th><th>Appears in</th><th>KPIs</th></tr>
               </thead>
               <tbody id="dashboardTableBody"></tbody>
             </table>
@@ -132,13 +193,55 @@
         </section>
       </main>
 
-      <section class="claude-panel">
-        <div class="panel-header"><h2>Issue Clustering</h2></div>
-        <div class="claude-controls">
-          <button id="issueClusters" type="button" class="secondary">Run issue clustering</button>
+      <section class="claude-panel red-insight-panel hidden" id="redInsightPanel">
+        <div class="panel-header red-insight-header">
+          <div class="red-insight-heading">
+            <span class="red-hero-art" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" class="red-art red-art-hero">
+                <path d="M12 2.6 4.6 5.4v5.3c0 4.6 3.1 7.9 7.4 9.3 4.3-1.4 7.4-4.7 7.4-9.3V5.4L12 2.6Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M12 8.2v3.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="12" cy="14.9" r="1.05" fill="currentColor" />
+              </svg>
+            </span>
+            <div>
+              <h2>Red Account Insights</h2>
+              <p id="redInsightScopeLabel" class="panel-subtle">Why these accounts are red — longest-red first — summarized for faster action.</p>
+            </div>
+          </div>
+          <button id="refreshRedInsight" type="button" class="primary">✨ Refresh red insights</button>
         </div>
-        <div id="clusterTrendChart" class="cluster-trend-chart">Cluster trend chart will render here after clustering.</div>
-        <pre id="issueClusterOutput" class="query-output">Issue clusters appear here.</pre>
+        <div id="redInsightSummary" class="red-insight-summary"></div>
+        <div id="redInsightCards" class="red-insight-cards"></div>
+        <div id="redInsightStatus" class="red-insight-status"></div>
+      </section>
+
+      <section class="claude-panel">
+        <div class="panel-header">
+          <div class="panel-heading">
+            <span class="panel-hero-art hero-accent-violet" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" class="ui-art">
+                <circle cx="7" cy="8" r="2.4" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="16.5" cy="6.5" r="2" stroke="currentColor" stroke-width="1.6" />
+                <circle cx="15" cy="16.5" r="2.8" stroke="currentColor" stroke-width="1.6" />
+                <path d="M9.2 9.2l3.8 4.8M9 7.3l5.6-.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </span>
+            <div>
+              <h2>Issue Clustering</h2>
+              <p id="clusterScopeLabel" class="panel-subtle">Clusters the cases in your current tab · scope · time window.</p>
+            </div>
+          </div>
+          <button id="issueClusters" type="button" class="primary">✨ Run issue clustering</button>
+        </div>
+        <div id="clusterChartWrap" class="cluster-chart-wrap">
+          <canvas id="clusterChartCanvas" aria-label="Top issue themes chart" role="img"></canvas>
+          <p id="clusterChartEmpty" class="cluster-empty">Run clustering to see the top issue themes for the selected scope.</p>
+        </div>
+        <div id="clusterThemeCards" class="cluster-theme-cards"></div>
+        <details class="cluster-raw">
+          <summary>Raw model output</summary>
+          <pre id="issueClusterOutput" class="query-output">Issue clusters appear here.</pre>
+        </details>
       </section>
     </div>
 
@@ -158,6 +261,7 @@
         <p>Select a card to view more details.</p>
       </div>
     </aside>
+    <script src="vendor/chart.umd.min.js"></script>
     <script src="dashboard.js"></script>
   </body>
 </html>

@@ -42,22 +42,44 @@ body.dark-mode {
 .dashboard-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
-.logo {
-  font-size: 28px;
+.dashboard-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.32);
 }
 
-.title {
-  font-size: 1rem;
+.dashboard-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #0f172a;
+}
+
+.dashboard-subtitle {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.dashboard-subtitle #refreshLabel {
   font-weight: 700;
+  color: #475569;
 }
 
-.subtitle {
-  font-size: 0.85rem;
-  color: #6b7280;
-}
+body.dark-mode .dashboard-title { color: #f1f5f9; }
+body.dark-mode .dashboard-subtitle { color: #94a3b8; }
+body.dark-mode .dashboard-subtitle #refreshLabel { color: #cbd5e1; }
 
 body.dark-mode .subtitle {
   color: #d1d5db;
@@ -80,38 +102,73 @@ body.dark-mode .pill {
 
 .dashboard-controls {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 18px;
   flex-wrap: wrap;
 }
 
+.control-cluster {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.control-cluster.connection-cluster {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.control-cluster.action-cluster {
+  align-items: center;
+  padding: 8px 12px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 18px;
+}
+
+body.dark-mode .control-cluster.action-cluster {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: #334155;
+}
+
+/* ---- Connection status: badge + status dots (standardized) ---- */
 .dashboard-status {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 20px;
-  font-size: 0.95rem;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
   font-weight: 700;
-  min-width: 180px;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35);
+  line-height: 1.2;
+  border: 1px solid transparent;
 }
 
-.dashboard-status .status-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
+/* Primary connection badge sits a touch larger than the per-org chips */
+.status-pill {
+  font-size: 0.9rem;
+  padding: 7px 14px;
+}
+
+.dashboard-status .status-label {
+  letter-spacing: 0.005em;
+}
+
+.status-dot {
+  width: 9px;
+  height: 9px;
   border-radius: 999px;
-  font-size: 1.1rem;
-  box-shadow: 0 0 0 4px rgba(255,255,255,0.65);
+  background: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+  flex-shrink: 0;
 }
 
 .org-status-row {
   display: inline-flex;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
 }
 
 .toggle-pill {
@@ -128,58 +185,51 @@ body.dark-mode .pill {
   background: #eef2ff;
 }
 
-.dashboard-status .status-label {
-  line-height: 1.2;
-  letter-spacing: 0.01em;
+/* State palettes — color drives both the text tint and the dot (currentColor) */
+.dashboard-status.connected {
+  color: #047857;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
 }
 
-.status-pill.org62-online {
-  color: #064e3b;
-  background: radial-gradient(circle at top left, rgba(16,185,129,0.18), transparent 40%), #e9f7ef;
-  border: 1px solid #a7f3d0;
+.dashboard-status.online {
+  color: #1d4ed8;
+  background: #eff6ff;
+  border-color: #bfdbfe;
 }
 
-.status-pill.org62-online .status-icon {
-  background: #dcfce7;
-  color: #059669;
-  box-shadow: 0 0 0 4px rgba(22,163,74,0.12);
+.dashboard-status.authenticated {
+  color: #b45309;
+  background: #fffbeb;
+  border-color: #fde68a;
 }
 
-.status-pill.orgcs-online {
-  color: #0f172a;
-  background: radial-gradient(circle at top left, rgba(59,130,246,0.18), transparent 40%), #eff6ff;
-  border: 1px solid #bfdbfe;
+.dashboard-status.offline {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
 }
 
-.status-pill.orgcs-online .status-icon {
-  background: #dbeafe;
-  color: #2563eb;
-  box-shadow: 0 0 0 4px rgba(37,99,235,0.12);
-}
-
-.status-pill.org62-offline,
-.status-pill.orgcs-offline {
-  color: #7f1d1d;
-  background: radial-gradient(circle at top left, rgba(248,113,113,0.16), transparent 40%), #fef2f2;
-  border: 1px solid #fecaca;
-}
-
-.status-pill.org62-offline .status-icon,
-.status-pill.orgcs-offline .status-icon {
-  background: #fee2e2;
-  color: #dc2626;
-  box-shadow: 0 0 0 4px rgba(248,113,113,0.12);
-}
-
-.status-pill.unknown {
-  color: #334155;
-  background: #f3f4f6;
-  border: 1px solid #d1d5db;
-}
-
-.status-pill.unknown .status-icon {
-  background: #e2e8f0;
+.dashboard-status.unknown {
   color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+body.dark-mode .dashboard-status.connected {
+  color: #6ee7b7; background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.35);
+}
+body.dark-mode .dashboard-status.online {
+  color: #93c5fd; background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.35);
+}
+body.dark-mode .dashboard-status.authenticated {
+  color: #fcd34d; background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.35);
+}
+body.dark-mode .dashboard-status.offline {
+  color: #fca5a5; background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.35);
+}
+body.dark-mode .dashboard-status.unknown {
+  color: #cbd5e1; background: rgba(148,163,184,0.14); border-color: rgba(148,163,184,0.3);
 }
 
 .drawer-action-group {
@@ -475,6 +525,17 @@ body.dark-mode .cross-kpi-summary {
   color: #e5e7eb;
 }
 
+.account-id {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  color: #64748b;
+  letter-spacing: -0.01em;
+}
+
+body.dark-mode .account-id {
+  color: #94a3b8;
+}
+
 body.dark-mode .cluster-bar-wrapper {
   background: rgba(148, 163, 184, 0.25);
 }
@@ -484,6 +545,34 @@ body.dark-mode .cluster-bar-wrapper {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 999px;
+}
+
+.claude-key-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.claude-key-group input {
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 6px 4px;
+  font-size: 0.85rem;
+  min-width: 150px;
+  color: #111827;
+}
+
+body.dark-mode .claude-key-group {
+  background: #0f172a;
+  border-color: #334155;
+}
+
+body.dark-mode .claude-key-group input {
+  color: #e2e8f0;
 }
 
 .claude-key-status {
@@ -504,58 +593,85 @@ body.dark-mode .claude-key-status.unsaved { color: #fbbf24; }
   font-size: 0.85rem;
 }
 
-.dashboard-controls .secondary,
 .dashboard-controls .primary {
   min-width: 140px;
 }
 
-body.dark-mode .dashboard-status {
-  background: #1f2937;
-  border-color: #374151;
-  color: #e2e8f0;
+.claude-key-group .secondary.small {
+  min-width: 0;
+  border-radius: 999px;
+  padding: 7px 14px;
 }
 
-body.dark-mode .dashboard-status.unknown {
-  background: #111827;
-  border-color: #374151;
-  color: #cbd5e1;
-}
 
-body.dark-mode .dashboard-status .status-icon {
-  background: #111827;
-}
-
-.dashboard-tabs {
+/* ---- Toolbar: product / scope / time / top-N controls ---- */
+.dashboard-toolbar {
   display: flex;
-  justify-content: space-between;
-  gap: 18px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 22px;
   padding: 18px 28px;
   border-bottom: 1px solid #e2e8f0;
-  align-items: center;
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
 }
 
-.dashboard-scope-row {
+.toolbar-group {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 28px;
-  border-bottom: 1px solid #e2e8f0;
-  background: #f8fafc;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.dashboard-scope-row .scope-label {
-  color: #475569;
-  font-weight: 700;
+.toolbar-group.time-group {
+  margin-left: auto;
+}
+
+.toolbar-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.toolbar-label small {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: #94a3b8;
+}
+
+/* Segmented control — a soft rounded track holding pill buttons */
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: #eef2ff;
+  border: 1px solid #e0e7ff;
+  border-radius: 999px;
 }
 
 .scope-button,
 .dashboard-tab,
 .top-button {
-  background: #eef2ff;
-  border: 1px solid transparent;
+  background: transparent;
+  border: none;
   border-radius: 999px;
-  padding: 12px 18px;
+  padding: 9px 18px;
   cursor: pointer;
+  font-weight: 700;
+  color: #4338ca;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.top-button {
+  min-width: 44px;
+  text-align: center;
+}
+
+.scope-button:hover,
+.dashboard-tab:hover,
+.top-button:hover {
+  background: rgba(37, 99, 235, 0.12);
 }
 
 .scope-button.active,
@@ -563,57 +679,61 @@ body.dark-mode .dashboard-status .status-icon {
 .top-button.active {
   background: #2563eb;
   color: #ffffff;
-}
-
-.dashboard-time-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 18px;
-  align-items: center;
-  padding: 14px 28px 18px;
-}
-
-.time-range-group {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28);
 }
 
 #timeRangeSelect {
   border: 1px solid #cbd5e1;
   border-radius: 999px;
-  padding: 10px 14px;
+  padding: 10px 16px;
   cursor: pointer;
-  background: white;
+  background: #ffffff;
   font-weight: 700;
+  color: #1f2937;
 }
 
 .tab-group {
-  display: flex;
-  gap: 10px;
+  display: inline-flex;
+  gap: 4px;
 }
 
-.dashboard-tab,
-.top-button {
-  background: #eef2ff;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 12px 18px;
-  cursor: pointer;
+/* ---- Dark mode: toolbar ---- */
+body.dark-mode .dashboard-toolbar {
+  background: linear-gradient(180deg, #0f172a 0%, #111827 100%);
+  border-bottom-color: #1f2937;
 }
 
-.dashboard-tab.active,
-.top-button.active {
-  background: #2563eb;
+body.dark-mode .toolbar-label { color: #94a3b8; }
+body.dark-mode .toolbar-label small { color: #64748b; }
+
+body.dark-mode .segmented {
+  background: #1e293b;
+  border-color: #334155;
+}
+
+body.dark-mode .scope-button,
+body.dark-mode .dashboard-tab,
+body.dark-mode .top-button {
+  color: #c7d2fe;
+}
+
+body.dark-mode .scope-button:hover,
+body.dark-mode .dashboard-tab:hover,
+body.dark-mode .top-button:hover {
+  background: rgba(59, 130, 246, 0.22);
+}
+
+body.dark-mode .scope-button.active,
+body.dark-mode .dashboard-tab.active,
+body.dark-mode .top-button.active {
+  background: #3b82f6;
   color: #ffffff;
 }
 
-.dashboard-top-n {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #475569;
+body.dark-mode #timeRangeSelect {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
 }
 
 .kpi-strip {
@@ -642,6 +762,59 @@ body.dark-mode .dashboard-status .status-icon {
 .kpi-card.variant-4 { border-top: 4px solid #8b5cf6; }
 .kpi-card.variant-5 { border-top: 4px solid #ef4444; }
 
+/* ---------------------------------------------------------------------------
+   Shared line-art artwork system (uniform across every section).
+   One style: 24-grid viewBox, 1.6 stroke, round joins, single-hue via
+   `currentColor`. Scales from KPI spot icons → panel hero glyphs → empty scenes.
+   All marks are decorative (aria-hidden); text always carries the meaning.
+--------------------------------------------------------------------------- */
+.ui-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* KPI card spot icon — tinted to each card's variant accent for consistency. */
+.kpi-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.kpi-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+}
+
+.kpi-card.variant-1 .kpi-icon { color: #2563eb; }
+.kpi-card.variant-2 .kpi-icon { color: #10b981; }
+.kpi-card.variant-3 .kpi-icon { color: #f97316; }
+.kpi-card.variant-4 .kpi-icon { color: #8b5cf6; }
+.kpi-card.variant-5 .kpi-icon { color: #ef4444; }
+
+/* Panel header hero glyph — matches the Red panel's hero treatment. */
+.panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.panel-hero-art {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+}
+
+.hero-accent-blue { color: #2563eb; }
+.hero-accent-violet { color: #8b5cf6; }
+
+body.dark-mode .hero-accent-blue { color: #60a5fa; }
+body.dark-mode .hero-accent-violet { color: #a78bfa; }
+
 .section-header {
   display: flex;
   justify-content: space-between;
@@ -652,13 +825,34 @@ body.dark-mode .dashboard-status .status-icon {
 .panel-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 16px;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 
 .panel-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #0f172a;
+}
+
+.panel-header p,
+.panel-header .panel-subtle {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+body.dark-mode .panel-header h2 { color: #f1f5f9; }
+body.dark-mode .panel-header p,
+body.dark-mode .panel-header .panel-subtle { color: #94a3b8; }
+
+/* Keep the panel's action button from stretching / wrapping oddly */
+.panel-header > button {
+  flex-shrink: 0;
+  align-self: center;
 }
 
 .table-panel,
@@ -764,22 +958,6 @@ body.dark-mode .claude-controls input {
   border-color: #374151;
 }
 
-.cluster-trend-chart {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 20px;
-  background: #f8fafc;
-  color: #0f172a;
-  min-height: 180px;
-  margin-bottom: 16px;
-}
-
-body.dark-mode .cluster-trend-chart {
-  background: #111827;
-  color: #f8fafc;
-}
-
 .cluster-row {
   display: grid;
   grid-template-columns: 1.55fr 3fr auto;
@@ -814,6 +992,244 @@ body.dark-mode .cluster-trend-chart {
   text-align: right;
 }
 
+/* ---- Issue-clustering: friendly chart + playful theme cards ---- */
+.panel-subtle {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: #6b7280;
+}
+
+body.dark-mode .panel-subtle {
+  color: #9ca3af;
+}
+
+.cluster-chart-wrap {
+  position: relative;
+  min-height: 260px;
+  padding: 18px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #fff7ed 0%, #fef2f8 55%, #eef4ff 100%);
+  margin-bottom: 18px;
+}
+
+body.dark-mode .cluster-chart-wrap {
+  background: linear-gradient(135deg, #1f2430 0%, #241f2e 55%, #1b2333 100%);
+}
+
+.cluster-chart-wrap canvas {
+  max-height: 340px;
+}
+
+.cluster-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+  margin: 0;
+  color: #9a6b4f;
+  font-weight: 600;
+}
+
+body.dark-mode .cluster-empty {
+  color: #e8c9a8;
+}
+
+/* ---- Reusable moving loader + empty state (charts / panels) ---- */
+@keyframes spin360 {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulseFade {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.loader-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+
+.loader-spin {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 3px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #2563eb;
+  animation: spin360 0.8s linear infinite;
+}
+
+.loader-text {
+  font-weight: 600;
+  color: #64748b;
+  animation: pulseFade 1.4s ease-in-out infinite;
+}
+
+/* Small inline spinner for compact spots (KPI values, buttons) */
+.spin-inline {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  opacity: 0.7;
+  animation: spin360 0.7s linear infinite;
+}
+
+body.dark-mode .loader-spin {
+  border-color: rgba(148, 163, 184, 0.25);
+  border-top-color: #60a5fa;
+}
+body.dark-mode .loader-text { color: #94a3b8; }
+
+/* Empty state — "✕" mark over a panel when a query returns no data */
+.panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 32px 24px;
+  color: #64748b;
+}
+
+.panel-empty .empty-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  padding: 12px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  line-height: 1;
+}
+
+.panel-empty .empty-text {
+  font-weight: 600;
+}
+
+body.dark-mode .panel-empty { color: #94a3b8; }
+body.dark-mode .panel-empty .empty-mark {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.cluster-theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.theme-card {
+  padding: 16px;
+  border-radius: 20px;
+  background: #fffdfb;
+  border: 1px solid #f2e7de;
+  box-shadow: 0 6px 18px rgba(180, 120, 80, 0.10);
+  border-top: 4px solid var(--theme-color, #f6a15b);
+}
+
+body.dark-mode .theme-card {
+  background: #141821;
+  border-color: #2a2f3a;
+  box-shadow: none;
+}
+
+.theme-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.theme-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--theme-color, #f6a15b);
+  flex: none;
+}
+
+.theme-name {
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  color: #3f3a36;
+}
+
+body.dark-mode .theme-name {
+  color: #f3ede7;
+}
+
+.theme-count {
+  margin-left: auto;
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--theme-color, #f6a15b);
+}
+
+.theme-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.theme-chip {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--theme-color, #f6a15b) 18%, transparent);
+  color: #6b4a34;
+}
+
+body.dark-mode .theme-chip {
+  color: #f0d7c0;
+  background: color-mix(in srgb, var(--theme-color, #f6a15b) 28%, transparent);
+}
+
+.theme-foot {
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: #8a8580;
+}
+
+.theme-example {
+  font-weight: 700;
+  color: var(--theme-color, #b5714a);
+  text-decoration: none;
+}
+
+.theme-example:hover {
+  text-decoration: underline;
+}
+
+.cluster-raw {
+  margin-top: 16px;
+}
+
+.cluster-raw summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: #6b7280;
+  margin-bottom: 8px;
+}
+
+body.dark-mode .cluster-raw summary {
+  color: #9ca3af;
+}
+
 @media (max-width: 1280px) {
   .dashboard-grid {
     grid-template-columns: 1fr;
@@ -836,9 +1252,12 @@ body.dark-mode .cluster-trend-chart {
   .dashboard-shell {
     margin: 0 8px;
   }
-  .dashboard-tabs {
+  .dashboard-toolbar {
     flex-direction: column;
     align-items: stretch;
+  }
+  .toolbar-group.time-group {
+    margin-left: 0;
   }
   .kpi-strip {
     grid-template-columns: 1fr;
@@ -1102,6 +1521,324 @@ body.dark-mode .insights-footer {
 body.dark-mode .query-output {
   background: #0f172a;
 }
+
+/* ---------------------------------------------------------------------------
+   Red Account Insights panel (conditional — Red scope only)
+   Mirrors the clustering panel's structure with a red accent language:
+   a Claude summary block, longest-red-first account cards, loader + ✕ empty.
+--------------------------------------------------------------------------- */
+.red-insight-panel {
+  border-top: 4px solid #dc2626;
+}
+
+.red-insight-summary {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #fef2f2;
+  border-left: 4px solid #dc2626;
+  line-height: 1.65;
+  color: #7f1d1d;
+  font-size: 0.95rem;
+  white-space: pre-wrap;
+}
+
+.red-insight-summary.hidden { display: none; }
+
+body.dark-mode .red-insight-summary {
+  background: #2a1414;
+  border-left-color: #ef4444;
+  color: #fecaca;
+}
+
+.red-insight-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.red-account-card {
+  padding: 18px;
+  border-radius: 18px;
+  background: #fffafa;
+  border: 1px solid #f3d6d6;
+  border-top: 4px solid #dc2626;
+  box-shadow: 0 6px 18px rgba(220, 38, 38, 0.10);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+body.dark-mode .red-account-card {
+  background: #171013;
+  border-color: #3a2226;
+  box-shadow: none;
+}
+
+.red-account-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.red-account-name {
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  color: #3f2a2a;
+}
+
+body.dark-mode .red-account-name { color: #f3e7e7; }
+
+.red-days-badge {
+  margin-left: auto;
+  flex: none;
+  font-weight: 800;
+  font-size: 0.78rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.red-days-badge.cool { background: #f59e0b; }
+.red-days-badge.mild { background: #ca8a04; }
+
+.red-issue-block {
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: #5b4a4a;
+}
+
+body.dark-mode .red-issue-block { color: #d8c3c3; }
+
+.red-issue-block + .red-issue-block {
+  padding-top: 8px;
+  border-top: 1px dashed #f0d5d5;
+}
+
+body.dark-mode .red-issue-block + .red-issue-block { border-top-color: #3a2226; }
+
+.red-issue-title {
+  font-weight: 700;
+  color: #991b1b;
+  display: block;
+  margin-bottom: 3px;
+}
+
+body.dark-mode .red-issue-title { color: #f87171; }
+
+.red-account-foot {
+  font-size: 0.78rem;
+  color: #9a8686;
+}
+
+body.dark-mode .red-account-foot { color: #8a7676; }
+
+.red-insight-status { margin-top: 4px; }
+
+/* ---------------------------------------------------------------------------
+   Red Account Insights — line-art artwork system + clickable name + drawer.
+   One shield/alert motif, scaled across placements (spot → hero → empty scene),
+   uniform stroke weight, single red palette via `color`. currentColor keeps
+   contrast strong in both themes; the art is decorative (aria-hidden) so text
+   never depends on it.
+--------------------------------------------------------------------------- */
+.red-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Scalable sizes: tiny spot icon on cards, medium hero, large empty scene. */
+.red-account-spot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: #dc2626;
+}
+
+.red-hero-art {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  color: #dc2626;
+}
+
+body.dark-mode .red-account-spot,
+body.dark-mode .red-hero-art { color: #f87171; }
+
+.red-insight-header { align-items: flex-start; }
+
+.red-insight-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Clickable account name — the drill-down affordance into the side drawer. */
+.red-account-name[role="button"] {
+  cursor: pointer;
+  border-radius: 6px;
+  text-decoration: underline;
+  text-decoration-color: rgba(220, 38, 38, 0.35);
+  text-underline-offset: 3px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.red-account-name[role="button"]:hover {
+  color: #dc2626;
+  text-decoration-color: #dc2626;
+}
+
+.red-account-name[role="button"]:focus-visible {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+
+body.dark-mode .red-account-name[role="button"]:hover { color: #f87171; }
+
+/* Illustrated empty / error scene. */
+.red-empty-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 16px;
+  text-align: center;
+}
+
+.red-empty-art {
+  width: 64px;
+  height: 64px;
+  color: #dc2626;
+  opacity: 0.85;
+}
+
+body.dark-mode .red-empty-art { color: #f87171; }
+
+.red-empty-text {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #7f1d1d;
+  max-width: 42ch;
+}
+
+body.dark-mode .red-empty-text { color: #fecaca; }
+
+/* Red-account drawer body. */
+.red-drawer-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 8px;
+  border-radius: 16px;
+  background: #fef2f2;
+  border-left: 4px solid #dc2626;
+}
+
+body.dark-mode .red-drawer-hero {
+  background: #2a1414;
+  border-left-color: #ef4444;
+}
+
+.red-drawer-hero .red-art {
+  width: 44px;
+  height: 44px;
+  color: #dc2626;
+  flex: none;
+}
+
+body.dark-mode .red-drawer-hero .red-art { color: #f87171; }
+
+.red-drawer-hero-title {
+  font-weight: 800;
+  font-size: 1.02rem;
+  color: #7f1d1d;
+}
+
+body.dark-mode .red-drawer-hero-title { color: #fecaca; }
+
+.red-drawer-hero-sub {
+  font-size: 0.82rem;
+  color: #9a6a6a;
+  margin-top: 2px;
+}
+
+body.dark-mode .red-drawer-hero-sub { color: #c99; }
+
+.red-drawer-heading {
+  margin: 0 0 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #991b1b;
+}
+
+body.dark-mode .red-drawer-heading { color: #f87171; }
+
+.red-issue-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.red-issue-block-head .red-issue-title {
+  display: inline;
+  margin-bottom: 0;
+}
+
+.red-issue-block-head .red-days-badge { margin-left: auto; }
+
+.red-issue-body {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: #5b4a4a;
+  white-space: pre-wrap;
+}
+
+body.dark-mode .red-issue-body { color: #d8c3c3; }
+
+.red-case-row {
+  padding: 10px 0;
+  border-top: 1px dashed #f0d5d5;
+}
+
+.red-case-row:first-of-type { border-top: none; }
+
+body.dark-mode .red-case-row { border-top-color: #3a2226; }
+
+.red-case-number {
+  font-weight: 700;
+  color: #991b1b;
+  margin-right: 8px;
+}
+
+body.dark-mode .red-case-number { color: #f87171; }
+
+.red-case-subject {
+  font-weight: 600;
+  color: #3f2a2a;
+}
+
+body.dark-mode .red-case-subject { color: #f3e7e7; }
+
+.red-case-desc {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #6b5757;
+}
+
+body.dark-mode .red-case-desc { color: #c9b3b3; }
 
 @media (max-width: 720px) {
   .filter-row,

@@ -234,17 +234,44 @@ async function runQueryInSalesforceTab(query, instanceUrl, orgType) {
   return results?.[0]?.result ?? null;
 }
 
+// Number of cases handed to Claude per clustering run. Kept modest to bound the
+// prompt size / token cost; the dashboard pulls the scoped case set and slices.
+const CLUSTER_CASE_LIMIT = 60;
+
 function buildClaudePrompt(cases) {
-  const caseList = cases.slice(0, 10).map((c, index) => {
-    return `${index + 1}. CaseId: ${c.Id || 'unknown'} | Subject: ${c.Subject || ''} | Description: ${c.Description || ''}`;
+  const caseList = cases.slice(0, CLUSTER_CASE_LIMIT).map((c, index) => {
+    const desc = String(c.Description || '').replace(/\s+/g, ' ').slice(0, 600);
+    return `${index + 1}. CaseId: ${c.Id || 'unknown'} | CaseNumber: ${c.CaseNumber || ''} | Status: ${c.Status || ''} | Subject: ${c.Subject || ''} | Description: ${desc}`;
   }).join('\n');
 
-  return `You are an expert technical support case analyst. Parse the following up to 10 org62 cases and return ONLY valid JSON in this structure: [{"theme":"...","keywords":["..."],"count":n,"exampleCaseId":"...","representativeSubject":"..."}]. Group cases by root issue theme from Subject and Description. Use concise labels and no markdown, no code fences, and no extra text.\n\nCases:\n${caseList}`;
+  return `You are an expert technical support case analyst. Cluster the following ${Math.min(cases.length, CLUSTER_CASE_LIMIT)} support cases into the TOP recurring issue themes based on their Subject and Description.
+
+Return ONLY valid JSON — an array, most frequent theme first, no markdown, no code fences, no prose:
+[{"theme":"short human label","keywords":["key term","phrase"],"count":<number of cases in this theme>,"exampleCaseId":"...","exampleCaseNumber":"...","representativeSubject":"..."}]
+
+Rules:
+- "keywords" = the distinctive words AND multi-word phrases that characterize the theme (3-6 items).
+- "count" must reflect how many of the listed cases belong to the theme; counts should sum to roughly the total.
+- Merge near-duplicates into one theme. Aim for 4-8 themes.
+
+Cases:
+${caseList}`;
+}
+
+// Compact, Unicode-safe hash for cache keys. btoa() only accepts Latin1, so it
+// throws on prompts containing accented chars, curly quotes, emoji, or non-Latin
+// scripts (common in case Subjects/Descriptions) — use a plain string hash instead.
+function hashString(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
+  }
+  return hash.toString(36);
 }
 
 async function fetchClaudeClusters(apiKey, cases) {
   const prompt = buildClaudePrompt(cases);
-  const cacheKey = `${apiKey}:${btoa(prompt)}`;
+  const cacheKey = `${apiKey}:${hashString(prompt)}`;
   if (clusterCache.has(cacheKey)) {
     return clusterCache.get(cacheKey);
   }

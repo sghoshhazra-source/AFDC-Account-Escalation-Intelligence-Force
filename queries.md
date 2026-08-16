@@ -12,19 +12,21 @@
 
 * **org62 — Agentforce tab:** `Product_Topic__r.Name LIKE '%Agentforce%'`
 * **org62 — Data Cloud tab:** `Product_Topic__r.Name LIKE '%Data Cloud%'`
-* **OrgCS — Agentforce tab:** `(Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')`
-* **OrgCS — Data Cloud tab:** `(Cloud__c LIKE '%Data Cloud%' OR Project__c LIKE '%Data Cloud%')`
+* **OrgCS — Agentforce tab:** `CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'`
+* **OrgCS — Data Cloud tab:** `CaseRoutingTaxonomy__r.Name LIKE '%Data Cloud%'`
+
+> **UPDATE (2026-08-16):** OrgCS product scoping moved from the old `Cloud__c`/`Project__c` free-form/picklist tag fields to `CaseRoutingTaxonomy__r.Name` — the linked, structured routing-taxonomy classification (authoritative). All example queries in this doc have been updated to match the live code (`getActiveProductClause`). org62 is unchanged (`Product_Topic__r.Name`).
 
 Redundant query :
 
     SELECT AccountId FROM Case
-    WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+    WHERE CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
       AND Preferred_Shift__c != 'JP'
       AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 
 
     SELECT AccountId FROM Case
-    WHERE (Cloud__c LIKE '%Data Cloud%' OR Project__c LIKE '%Data Cloud%')
+    WHERE CaseRoutingTaxonomy__r.Name LIKE '%Data Cloud%'
       AND Preferred_Shift__c != 'JP'
       AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 
@@ -75,10 +77,20 @@ AND Account_ID__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
 ```
 **OrgCS** — Red Account + Momentum status:
 
-### *Red Account* : 
+### *Red Account* :
 
-SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
-FROM Red_Account__x
+Red is a boolean directly on Case (`Open_Red_Account__c`, labeled "Open Red Account"), applied as a plain WHERE predicate exactly like Momentum. There is **no** two-step `Red_Account__x` external-object resolution any more — do not collect AccountIds and feed them into `Red_Account__c IN (...)`.
+
+    AND Open_Red_Account__c = true
+
+For the org62 risk-account intersection, resolve the OrgCS red AccountIds with a grouped Case query rather than the external object:
+
+    SELECT AccountId FROM Case
+    WHERE Open_Red_Account__c = true
+      AND AccountId IN (<candidate org62 risk-case ids>)
+    GROUP BY AccountId
+
+(The `Red_Account__x` object is still read — but only by the Red Account Insights panel, to show the `Issue__c` narrative + `Days_Red__c` ageing; see P8. It is not used for filtering.)
 
 ### *Momentum Account* :
 
@@ -91,28 +103,9 @@ SELECT Id, Name, AX_Momentum_Account__c
 FROM Account
 WHERE  AX_Momentum_Account__c ='Approved'   AND Id IN (
     SELECT AccountId FROM Case
-    WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+    WHERE CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
       AND Preferred_Shift__c != 'JP'
       AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)')
-LIMIT 10
-
-Allow interactable filters to choose between Red Account and Momentum 
-
-
-#### for red account :
-
-get the Agentforce/non-JP account IDs from Case: (redundant cache it)
-
-SELECT AccountId FROM Case
-WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
-  AND Preferred_Shift__c != 'JP'
-  AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
-
-#### Pass the ids :
-
-SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
-FROM Red_Account__x
-WHERE Red_Account__c IN ('001xx000003ABCD','001xx000003EFGH', ...)
 LIMIT 10
 
 ## OrgCS Momentum account query
@@ -145,10 +138,8 @@ WHERE IsClosed = false
     WHERE CreatedDate >= LAST_N_DAYS:2
   )
   AND (
-    Cloud__c LIKE '%Agentforce%'
-    OR Cloud__c LIKE '%Data Cloud%'
-    OR Project__c LIKE '%Agentforce%'
-    OR Project__c LIKE '%Data Cloud%'
+    CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
+    OR CaseRoutingTaxonomy__r.Name LIKE '%Data Cloud%'
   )
   AND Severity_Level__c IN('Level 1 - Critical','Level 2 - Urgent')
 ORDER BY Age_days__c DESC NULLS LAST
@@ -219,7 +210,7 @@ LIMIT 10
 SELECT AccountId, Account.Name, COUNT(Id) openCases
 FROM Case
 WHERE IsClosed = false
-  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 GROUP BY AccountId, Account.Name
@@ -250,7 +241,7 @@ SELECT AccountId, Account.Name, COUNT(Id) sev1Count
 FROM Case
 WHERE Severity_Level__c = 'Level 1 - Critical'
   AND CreatedDate = LAST_N_DAYS:7
-  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 GROUP BY AccountId, Account.Name
@@ -266,7 +257,7 @@ SELECT AccountId, Account.Name, COUNT(Id) sevCount
 FROM Case
 WHERE IsClosed = false
   AND Severity_Level__c = 'Level 1 - Critical'
-  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
   /* + scope predicate below */
@@ -275,7 +266,7 @@ ORDER BY COUNT(Id) DESC
 LIMIT 10
 ```
 OrgCS scope predicates:
-* **Red Account:** NOT a Case predicate — `Account.Open_Red_Account__c` does not exist. Resolve red accounts via a two-step flow: collect matching case `AccountId`s, then query the `Red_Account__x` external object with `Red_Account__c IN (<those AccountIds>)` (see P4 query above).
+* **Red Account:** `AND Open_Red_Account__c = true` — a boolean field directly on Case in OrgCS ("Open Red Account"), applied as a plain WHERE predicate exactly like Momentum. This replaced the old two-step `Red_Account__x` external-object lookup (collect `AccountId`s → `Red_Account__c IN (...)`), which is no longer needed. Note: this field is OrgCS-only; do not append it to org62 Case queries.
 * **Momentum Account:** `AND Account.AX_Momentum_Account__c = 'Approved'` (or `IN ('Not Approved','Exited Early')` for at-risk momentum — confirm which with the business)
 * **Risk Account:** not available in OrgCS as an independent signal — would currently overlap Red/Momentum (see Open Questions)
 
@@ -283,15 +274,14 @@ OrgCS scope predicates:
 
 **OrgCS:**
 ```soql
-SELECT Id, CaseNumber, Subject, Description, Status, ClosedDate,
-       AccountId, Account.Name, Escalated_Status__c, Escalation_Reason__c,
+SELECT Id, CaseNumber, Subject, Description, Status, Account.Name, Escalated_Status__c, Escalation_Reason__c,
        GUS_Investigation_Number__c, Bug__c, IR__c
 FROM Case
 WHERE IsEscalated = true
-  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
-ORDER BY Management_Escalation_Count__c DESC NULLS LAST
+ORDER BY Management_Escalation_Count__c DESC LAST
 LIMIT 50
 ```
 KPI/leaderboard version: 
@@ -302,7 +292,7 @@ which account has the most cases escalated right now
 SELECT AccountId, Account.Name, COUNT(Id) escCases
 FROM Case
 WHERE IsEscalated = true
-  AND (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+  AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 GROUP BY AccountId, Account.Name
@@ -316,7 +306,7 @@ which account has racked up the most escalation activity historically
 ```soql
 SELECT AccountId, Account.Name, SUM(Management_Escalation_Count__c) totalEscalations
 FROM Case
-WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+WHERE CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 GROUP BY AccountId, Account.Name
@@ -326,6 +316,26 @@ LIMIT 10
 >>> CREATE A PANEL TO UNDERSTAND THE TREND OF ESCALATION REASON OVER 7d / 30d / 90d 
 
 ## P6 — Sev1 Issue Clusters (AI/text clustering + SCOPE toggle) --> Cluster this to top 10 
+
+### Dashboard implementation (live, scope-driven)
+When the user clicks **Run issue clustering**, the dashboard pulls the ACTUAL cases for the currently selected scope — product tab (Agentforce / Data Cloud) → All Accounts / Momentum / Red Accounts → time window — reusing the same scope-batch resolver the KPI cards use (Momentum = `Account.AX_Momentum_Account__c = 'Approved'`; Red = `Open_Red_Account__c = true`, a boolean directly on Case). Only the fields Claude needs are selected, capped and cached (1h TTL):
+
+```sql
+SELECT Id, CaseNumber, Subject, Description, Status
+FROM Case
+WHERE <product clause>          -- Product_Topic__r.Name (org62) | CaseRoutingTaxonomy__r.Name (orgcs)
+  [AND non-JP filter on orgcs]
+  AND CreatedDate = LAST_N_DAYS:<7|30|90>
+  [AND <scope predicate>]
+ORDER BY CreatedDate DESC
+LIMIT 60
+```
+
+These cases are sent to Claude (`clusterIssues` → gateway), which returns top issue **themes with keywords/phrases + case counts + an example case**:
+```json
+[{"theme":"...","keywords":["term","multi-word phrase"],"count":n,"exampleCaseId":"...","exampleCaseNumber":"...","representativeSubject":"..."}]
+```
+Rendered as a friendly horizontal Chart.js bar chart (soft/warm palette, rounded bars) plus per-theme cards with keyword chips and a linked example case. The chart re-tints for dark mode.
 
 **OrgCS data pull (full detail incl. comments, matches user's supplied query pattern):**
 ```sql
@@ -362,7 +372,7 @@ LIMIT 200
 ```sql
 SELECT DAY_ONLY(CreatedDate) d, COUNT(Id) c
 FROM Case
-WHERE (Cloud__c LIKE '%Agentforce%' OR Project__c LIKE '%Agentforce%')
+WHERE CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'
   AND CreatedDate = LAST_N_DAYS:90
   AND Preferred_Shift__c != 'JP'
   AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
@@ -371,6 +381,38 @@ ORDER BY DAY_ONLY(CreatedDate)
 ```
 
 Top-issues list reuses the P6 clustering pipeline at finer granularity, across all severities for the selected scope (not just Sev1).
+
+## P8 — Red Accounts Insight panel (conditional, Red-scope only)
+
+**When it renders:** only when the **Red Accounts** scope is active. Selecting any other scope unmounts/hides the panel. OrgCS only (`Red_Account__x` + `Open_Red_Account__c` live in OrgCS).
+
+**Why:** Red accounts carry a rich, human-written `Issue__c` narrative on the `Red_Account__x` external object plus a `Days_Red__c` ageing metric. Surfacing *why* an account is red — longest-red first — and letting Claude summarize the cross-account picture gets people to action faster than scanning raw cases.
+
+**Data pull (one account-rooted query, both children as subqueries):**
+```sql
+SELECT
+  Id, Name,
+  (SELECT Id, CaseNumber, Subject, Description FROM Cases WHERE Open_Red_Account__c = true LIMIT 10),
+  (SELECT Id, Name__c, Issue__c, Days_Red__c FROM Red_Accounts__r ORDER BY Days_Red__c DESC NULLS LAST)
+FROM Account
+WHERE Id IN (
+  SELECT AccountId
+  FROM Case
+  WHERE Open_Red_Account__c = true
+    AND CaseRoutingTaxonomy__r.Name LIKE '%Agentforce%'   -- '%Data Cloud%' on the Data Cloud tab
+    AND Preferred_Shift__c != 'JP'
+    AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
+)
+LIMIT <N>
+```
+
+Notes:
+* `Red_Accounts__r` is the child relationship to the `Red_Account__x` external object — a **list**; traverse `Red_Accounts__r.records[*].Issue__c` / `Days_Red__c`. Order by `Days_Red__c DESC` so the longest-red accounts lead.
+* `Issue__c` is **rich HTML** (`<p>`, `<span style=...>`, `<strong>` …). Strip tags before rendering or sending to Claude.
+* `Cases` subquery is capped (`LIMIT 10`) — one account can have 100+ open red cases; only a sample of Subject/Description is needed for context, not the full set.
+* Panel-level `LIMIT <N>` follows the Top-N control.
+
+**Fed to Claude** (`claudeText` → gateway) per-account, tag-stripped: account name, each red-account `Issue__c` + `Days_Red__c`, and a sample of case subjects/descriptions. Claude returns a concise, action-oriented summary of *why they're red and what to be mindful of*. Rendered in a standardized panel (loader while working, ✕ empty state if no red accounts) mirroring the Issue Clustering panel.
 
 ## Reference — org62 equivalent of the user's exact OrgCS-style query
 
@@ -395,6 +437,6 @@ LIMIT 200
 
 
 * **Severity, escalation basics, and non-JP filters** — reliable in both orgs, safe to reuse the same query shape.
-* **Agentforce/Data Cloud product filter** — org62 uses `Product_Topic__r.Name`; OrgCS uses `Cloud__c`/`Project__c` (and possibly `CaseRoutingTaxonomy__r.Name` too). Do not swap these between orgs.
+* **Agentforce/Data Cloud product filter** — org62 uses `Product_Topic__r.Name`; OrgCS uses `CaseRoutingTaxonomy__r.Name` (updated 2026-08-16 — replaced the old `Cloud__c`/`Project__c` text-field scoping). Do not swap these between orgs.
 * **Momentum Account** — OrgCS only. Not usable in org62 without adding a new field there.
 * **Risk Account / T-12 Review** — org62 only. Not usable in OrgCS without adding a new object there. This is the source of the Risk-Account-scope overlap problem in OrgCS.
