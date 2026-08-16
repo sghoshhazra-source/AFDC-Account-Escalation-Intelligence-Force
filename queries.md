@@ -1,5 +1,12 @@
 ## Make sure to cache the redundant queries to improve performance 
 
+## Caching strategy (chrome.storage.local, 1-hour TTL)
+
+* Redundant/expensive lookups (the OrgCS Case→AccountId sets, Momentum/Red resolutions, and the org62 risk counts) are cached in `chrome.storage.local` with a **1-hour TTL**, so the numbers do not shift while the user clicks View / drills through panels.
+* The dashboard shows a **"Last refreshed at"** timestamp reflecting when the cached data was loaded.
+* A full refresh (clearing the cache) happens **only** when the user clicks **Refresh data**.
+* The org62 `Renewal_Risk_Assessment__c` risk queries are **lazy** — they run only when the user clicks the **Total Risk Accounts** count/tab or its **View Details**, never on every tab/scope/time change. The OrgCS account IDs needed for the `Account_ID__c IN (...)` clause are fetched once, cached, and reused across the risk count and drill-down.
+
 
 ## Global Tab Filter (applies to every panel)
 
@@ -23,12 +30,12 @@ Redundant query :
 
 For `Renewal_Risk_Assessment__c`-driven panels in org62 (no Product_Topic lookup), scope the product by joining through the account's cases.
 
-**Non-JP filter — apply to every Case query, both orgs:**
+**Non-JP filter — OrgCS Case queries ONLY:**
 ```sql
 AND Preferred_Shift__c != 'JP'
 AND support_available_timezone__c != '(GMT+09:00) Japan Standard Time (Asia/Tokyo)'
 ```
-(`support_available_timezone__c` is labeled "Contact Timezone" in org62; same API name in both orgs.)
+> ⚠️ These two fields (`Preferred_Shift__c`, `support_available_timezone__c`) exist on `Case` **only in OrgCS**, NOT in org62. Adding them to an org62 Case query fails with `INVALID_FIELD: No such column 'Preferred_Shift__c' on entity 'Case'`. Verified live. Apply the non-JP filter only to OrgCS Case queries; omit it entirely on org62 (e.g. the `Renewal_Risk_Assessment__c` account-ID fetch, which is org62-only).
 
 ## Hyperlink Construction
 
@@ -122,8 +129,9 @@ LIMIT 10
 Use JavaScript to extract the list of account IDs from the case query and pass them into the Account query.
 
 ## Cases with no update in the last 3/2 days
+Select `Age_days__c` and sort by it descending so the most-aged stale cases surface first.
 ```
-SELECT Id, CaseNumber, Subject, Status, Priority, OwnerId, CreatedDate
+SELECT Id, CaseNumber, Subject, Status, Priority, Age_days__c, AccountId, Account.Name, OwnerId, CreatedDate
 FROM Case
 WHERE IsClosed = false
   AND Id NOT IN (
@@ -143,7 +151,7 @@ WHERE IsClosed = false
     OR Project__c LIKE '%Data Cloud%'
   )
   AND Severity_Level__c IN('Level 1 - Critical','Level 2 - Urgent')
-ORDER BY CreatedDate ASC
+ORDER BY Age_days__c DESC NULLS LAST
 LIMIT 10
 ```
 

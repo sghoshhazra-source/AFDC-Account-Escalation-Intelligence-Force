@@ -276,7 +276,12 @@ body.dark-mode .pill {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(420px, 100%);
+  /* Bigger by default and user-resizable by dragging the left edge. */
+  width: min(880px, 92vw);
+  min-width: 360px;
+  max-width: 96vw;
+  resize: horizontal;
+  overflow: auto;
   background: #ffffff;
   box-shadow: -20px 0 60px rgba(15,23,42,0.25);
   transform: translateX(110%);
@@ -285,10 +290,20 @@ body.dark-mode .pill {
   display: flex;
   flex-direction: column;
   border-left: 1px solid #e5e7eb;
+  direction: rtl; /* place the resize handle on the LEFT edge */
+}
+
+.detail-drawer > * {
+  direction: ltr; /* keep content in normal reading order */
 }
 
 .detail-drawer.visible {
   transform: translateX(0);
+}
+
+/* Expand-to-full-width control lives in the header (added below). */
+.detail-drawer.expanded {
+  width: 96vw;
 }
 
 .drawer-header {
@@ -336,8 +351,157 @@ body.dark-mode .pill {
   line-height: 1.7;
 }
 
+.drawer-header-actions {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.drawer-expand {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
 .view-details-button {
   width: fit-content;
+}
+
+/* ---- Dark mode: make the drawer + tables actually readable ---- */
+body.dark-mode .detail-drawer {
+  background: #0f172a;
+  border-left-color: #1f2937;
+  color: #e5e7eb;
+}
+
+body.dark-mode .drawer-header,
+body.dark-mode .drawer-body p,
+body.dark-mode .drawer-body ul,
+body.dark-mode .drawer-body li {
+  color: #e5e7eb;
+}
+
+body.dark-mode .drawer-header {
+  border-bottom-color: #1f2937;
+}
+
+body.dark-mode .drawer-close,
+body.dark-mode .drawer-expand {
+  color: #cbd5e1;
+}
+
+body.dark-mode .drawer-table-wrap {
+  background: #111827;
+  border-color: #1f2937;
+}
+
+body.dark-mode .drawer-table th,
+body.dark-mode .drawer-table td {
+  border-bottom-color: #1f2937;
+  color: #e5e7eb;
+}
+
+body.dark-mode .drawer-table thead th {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+body.dark-mode .drawer-row:hover {
+  background: #1e293b;
+}
+
+body.dark-mode .drawer-detail-panel {
+  background: #111827;
+}
+
+body.dark-mode .detail-key {
+  color: #94a3b8;
+}
+
+body.dark-mode .detail-value,
+body.dark-mode .drawer-text {
+  color: #e5e7eb;
+}
+
+body.dark-mode .drawer-table a,
+body.dark-mode .risk-table a,
+body.dark-mode .cross-kpi-chart a {
+  color: #93c5fd;
+}
+
+.drawer-table a,
+.risk-table a,
+.cross-kpi-chart a {
+  color: #1d4ed8;
+  text-decoration: none;
+}
+
+.drawer-table a:hover,
+.risk-table a:hover,
+.cross-kpi-chart a:hover {
+  text-decoration: underline;
+}
+
+/* ---- Collapsible cross-KPI "Top Accounts" section ---- */
+.hidden {
+  display: none !important;
+}
+
+.collapsible-body {
+  margin-top: 4px;
+}
+
+.cross-kpi-chart {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 18px;
+}
+
+.cross-kpi-summary {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #eff6ff;
+  border-left: 4px solid #2563eb;
+  line-height: 1.6;
+  color: #1e293b;
+}
+
+body.dark-mode .cross-kpi-summary {
+  background: #1e293b;
+  color: #e5e7eb;
+}
+
+body.dark-mode .cluster-bar-wrapper {
+  background: rgba(148, 163, 184, 0.25);
+}
+
+/* ---- Claude API key group ---- */
+.claude-key-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.claude-key-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-width: 52px;
+}
+
+.claude-key-status.saved { color: #059669; }
+.claude-key-status.unsaved { color: #d97706; }
+
+body.dark-mode .claude-key-status.saved { color: #34d399; }
+body.dark-mode .claude-key-status.unsaved { color: #fbbf24; }
+
+.secondary.small,
+.small {
+  padding: 8px 12px;
+  font-size: 0.85rem;
 }
 
 .dashboard-controls .secondary,
@@ -468,6 +632,9 @@ body.dark-mode .dashboard-status .status-icon {
   background: #ffffff;
   box-shadow: 0 10px 30px rgba(15,23,42,0.08);
 }
+
+.kpi-card.clickable { cursor: pointer; }
+.kpi-card.clickable:hover { box-shadow: 0 12px 34px rgba(37,99,235,0.18); }
 
 .kpi-card.variant-1 { border-top: 4px solid #2563eb; }
 .kpi-card.variant-2 { border-top: 4px solid #10b981; }

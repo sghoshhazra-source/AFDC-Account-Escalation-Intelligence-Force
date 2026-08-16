@@ -36,10 +36,11 @@
           </div>
           <div class="claude-key-group">
             <input id="globalClaudeApiKey" type="password" placeholder="Claude API key" autocomplete="off" />
+            <button id="saveClaudeKey" type="button" class="secondary small">Save key</button>
+            <span id="claudeKeyStatus" class="claude-key-status"></span>
           </div>
-          <button id="refreshData" type="button" class="secondary">Refresh data</button>
+          <button id="refreshData" type="button" class="primary">Refresh data</button>
           <button class="toggle-pill" id="themeToggle" type="button">🌙 Dark mode</button>
-          <button id="testConnection" type="button" class="primary">Check connection</button>
         </div>
       </header>
 
@@ -78,7 +79,7 @@
           <article class="kpi-card variant-1">
             <div>Total Risk Accounts</div>
             <div class="kpi-value" id="riskKpiValue">—</div>
-            <div class="kpi-meta">org62 only</div>
+            <div class="kpi-meta">org62 · click to compute</div>
             <button type="button" class="secondary small view-details-button" data-detail="Total Risk Accounts">View Top N Details</button>
           </article>
           <article class="kpi-card variant-2">
@@ -106,58 +107,29 @@
           </article>
         </section>
 
-        <section class="table-panel">
+        <section class="table-panel collapsible-section" id="topAccountsSection">
           <div class="panel-header">
             <div>
-              <h2 id="panelTitle">Top 10: Accounts with Most Open Cases</h2>
-              <p id="panelFilters">Filters: Agentforce | All Accounts | Top 10 | 7d</p>
+              <h2 id="panelTitle">Top Cross-KPI Accounts</h2>
+              <p id="panelFilters">Accounts that recur across every KPI for the current scope.</p>
             </div>
+            <button type="button" class="secondary" id="toggleTopAccounts" aria-expanded="false">Show top accounts by scope</button>
           </div>
-          <table class="risk-table">
-            <thead id="dashboardTableHeader">
-              <tr><th>Rank</th><th>Account Name</th><th>Account ID</th><th>Metric</th><th>Value</th></tr>
-            </thead>
-            <tbody id="dashboardTableBody">
-              <tr><td colspan="5">Loading data...</td></tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section class="panel grid-2col">
-          <div class="pattern-card-panel">
-            <div class="panel-header"><h2>Key Pattern Intelligence</h2></div>
-            <div class="pattern-list">
-              <div class="pattern-item"><strong>Auth Issues</strong><span>Token refresh, login failures</span></div>
-              <div class="pattern-item"><strong>Data Sync</strong><span>Sync errors, failed ingestion</span></div>
-              <div class="pattern-item"><strong>Latency</strong><span>Slow response, timeouts</span></div>
-              <div class="pattern-item"><strong>Agent Failures</strong><span>Workflow crashes, retry loops</span></div>
-            </div>
-          </div>
-          <div class="trend-panel">
-            <div class="panel-header"><h2>Top Issue Trend</h2></div>
-            <div class="chart-placeholder">Stacked area chart placeholder</div>
+          <div id="topAccountsBody" class="collapsible-body hidden">
+            <p class="drawer-text" id="topAccountsHint">
+              Click “Show top accounts by scope” to load the accounts that appear across the most KPIs
+              (Open Cases, Sev1, No Update, Escalations) for the current tab, scope and time window.
+            </p>
+            <div id="topAccountsChart" class="cross-kpi-chart hidden"></div>
+            <table class="risk-table hidden" id="topAccountsTable">
+              <thead id="dashboardTableHeader">
+                <tr><th>Rank</th><th>Account</th><th>Appears in</th><th>KPIs</th></tr>
+              </thead>
+              <tbody id="dashboardTableBody"></tbody>
+            </table>
+            <div id="topAccountsSummary" class="cross-kpi-summary hidden"></div>
           </div>
         </section>
-
-        <aside class="right-panel">
-          <div class="selected-account-card">
-            <div class="selected-account-header">
-              <div>Selected Account</div>
-              <div class="account-name">Apex Tech</div>
-            </div>
-            <div class="account-metrics">
-              <div><strong>Account:</strong> CloudCom Solutions</div>
-              <div><strong>Recent Cases:</strong> 36,198</div>
-              <div><strong>Major Case Stage:</strong> 1,133</div>
-              <div><strong>Total Score:</strong> 23.517</div>
-            </div>
-            <div class="timeline-section">
-              <h3>Timeline</h3>
-              <div class="timeline-item">Apex 10 Recommendationers — July 22, 2026 AM</div>
-              <div class="timeline-item">Apex 10 Recommendationers — July 22, 2026 AM</div>
-            </div>
-          </div>
-        </aside>
       </main>
 
       <section class="claude-panel">
@@ -170,14 +142,17 @@
       </section>
     </div>
 
-    <div id="drawerOverlay" class="drawer-overlay hidden"></div>
-    <aside id="detailDrawer" class="detail-drawer hidden" aria-hidden="true">
+    <div id="drawerOverlay" class="drawer-overlay"></div>
+    <aside id="detailDrawer" class="detail-drawer" aria-hidden="true">
       <div class="drawer-header">
         <div>
           <div class="drawer-badge" id="drawerBadge">Details</div>
           <h3 id="drawerTitle">Detail panel</h3>
         </div>
-        <button id="drawerClose" type="button" class="drawer-close" aria-label="Close details panel">×</button>
+        <div class="drawer-header-actions">
+          <button id="drawerExpand" type="button" class="drawer-expand" aria-label="Expand panel" title="Expand / collapse panel">⤢</button>
+          <button id="drawerClose" type="button" class="drawer-close" aria-label="Close details panel">×</button>
+        </div>
       </div>
       <div id="drawerContent" class="drawer-body">
         <p>Select a card to view more details.</p>

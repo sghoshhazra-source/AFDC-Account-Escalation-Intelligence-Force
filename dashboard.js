@@ -3,10 +3,12 @@ const org62StatusSummary = document.getElementById('org62StatusSummary');
 const orgcsStatusSummary = document.getElementById('orgcsStatusSummary');
 const statusLatency = document.getElementById('statusLatency');
 const refreshLabel = document.getElementById('refreshLabel');
-const testConnectionButton = document.getElementById('testConnection');
 const refreshDataButton = document.getElementById('refreshData');
 const themeToggle = document.getElementById('themeToggle');
 const globalClaudeApiKeyInput = document.getElementById('globalClaudeApiKey');
+const saveClaudeKeyButton = document.getElementById('saveClaudeKey');
+const claudeKeyStatus = document.getElementById('claudeKeyStatus');
+const toggleTopAccountsButton = document.getElementById('toggleTopAccounts');
 const issueClustersButton = document.getElementById('issueClusters');
 const issueClusterOutput = document.getElementById('issueClusterOutput');
 const clusterTrendChart = document.getElementById('clusterTrendChart');
@@ -22,6 +24,7 @@ const detailDrawer = document.getElementById('detailDrawer');
 const drawerTitle = document.getElementById('drawerTitle');
 const drawerContent = document.getElementById('drawerContent');
 const drawerClose = document.getElementById('drawerClose');
+const drawerExpand = document.getElementById('drawerExpand');
 
 let lastAuthStatus = {};
 let lastQueryRecords = [];
@@ -66,6 +69,80 @@ async function runBatchedInQuery(ids, orgName, buildBatchQuery) {
     all.push(...records);
   }
   return all;
+}
+
+// ---------------------------------------------------------------------------
+// Persistent cache (chrome.storage.local, 1-hour TTL)
+//
+// Expensive/redundant lookups are cached so the KPI numbers don't shift while
+// the user clicks View / drills through panels. Entries live under a single
+// storage key as { [cacheKey]: { value, storedAt } }. A full refresh (Refresh
+// data button) clears the whole cache; otherwise entries are served until they
+// pass the TTL. The newest storedAt across entries drives the "Last refreshed
+// at" label.
+// ---------------------------------------------------------------------------
+const CACHE_STORAGE_KEY = 'dashboardCache';
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+function readCacheStore() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(CACHE_STORAGE_KEY, (data) => resolve(data?.[CACHE_STORAGE_KEY] || {}));
+  });
+}
+
+function writeCacheStore(store) {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ [CACHE_STORAGE_KEY]: store }, resolve);
+  });
+}
+
+async function getCached(cacheKey) {
+  // Return the cached value if present and within TTL, else null.
+  const store = await readCacheStore();
+  const entry = store[cacheKey];
+  if (!entry) return null;
+  if (Date.now() - entry.storedAt > CACHE_TTL_MS) return null;
+  return entry.value;
+}
+
+async function setCached(cacheKey, value) {
+  const store = await readCacheStore();
+  store[cacheKey] = { value, storedAt: Date.now() };
+  await writeCacheStore(store);
+  updateRefreshLabelFromCache(store);
+  return value;
+}
+
+// Resolve a value from cache or compute+store it. `producer` is only invoked on
+// a miss, so cache hits never touch the network.
+async function cacheThrough(cacheKey, producer) {
+  const hit = await getCached(cacheKey);
+  if (hit !== null) {
+    console.log('[dashboard] cache hit', cacheKey);
+    return hit;
+  }
+  console.log('[dashboard] cache miss', cacheKey);
+  const value = await producer();
+  await setCached(cacheKey, value);
+  return value;
+}
+
+function clearCache() {
+  return new Promise((resolve) => {
+    chrome.storage.local.remove(CACHE_STORAGE_KEY, resolve);
+  });
+}
+
+function updateRefreshLabelFromCache(store) {
+  // "Last refreshed at" reflects the most recent cache write.
+  if (!refreshLabel) return;
+  const times = Object.values(store || {}).map((e) => e?.storedAt).filter(Boolean);
+  if (!times.length) return;
+  refreshLabel.textContent = formatLocalTime(new Date(Math.max(...times)).toISOString());
+}
+
+async function refreshLastRefreshedLabel() {
+  updateRefreshLabelFromCache(await readCacheStore());
 }
 
 function formatLocalTime(timestamp) {
@@ -125,16 +202,6 @@ function getOrgBaseUrl(orgName) {
   return null;
 }
 
-function getScopeFilter(scope, orgName) {
-  if (scope === 'momentum') {
-    return "Account.AX_Momentum_Account__c = 'Approved'";
-  }
-  // Red Accounts is NOT a Case WHERE filter — the `Open_Red_Account__c` field
-  // does not exist. Red accounts live on the `Red_Account__x` external object and
-  // are resolved via a separate two-step flow (see refreshRedAccounts).
-  return '';
-}
-
 function buildAccountIdsQuery(orgName, tabName) {
   // Step 1 of the Red Accounts flow: collect the AccountIds of cases matching the
   // active product tab (plus the non-JP filter on orgcs). These Ids are then used
@@ -165,10 +232,6 @@ WHERE ${filter}${nonJpAndClause(orgName)}`;
 // IDs; if OrgCS is unavailable the KPI degrades gracefully rather than crashing.
 // ---------------------------------------------------------------------------
 
-// Cache of org62 case account IDs keyed by time window. Each entry holds the IDs
-// (and account names) split by product tab, so a tab switch never re-queries.
-const riskCaseAccountCache = new Map();
-
 function classifyProductTab(productName) {
   const name = (productName || '').toLowerCase();
   if (name.includes('agentforce')) return 'Agentforce';
@@ -188,34 +251,30 @@ WHERE (Product_Topic__r.Name LIKE '%Agentforce%' OR Product_Topic__r.Name LIKE '
 }
 
 async function loadRiskCaseAccounts(timeRange) {
-  // Load once per time window, then serve from cache for tab/scope switches.
-  if (riskCaseAccountCache.has(timeRange)) {
-    return riskCaseAccountCache.get(timeRange);
-  }
+  // Load once per time window from org62, cached in chrome.storage (1h TTL) so
+  // tab/scope switches never re-query. Buckets are plain arrays of {id, name}
+  // (Maps do not survive JSON serialization into chrome.storage).
+  return cacheThrough(`risk:caseAccounts:${timeRange}`, async () => {
+    const records = await runQuery(buildRiskCaseAccountIdsQuery(timeRange), 'org62');
+    const seen = { Agentforce: new Set(), 'Data Cloud': new Set() };
+    const buckets = { Agentforce: [], 'Data Cloud': [] };
 
-  const records = await runQuery(buildRiskCaseAccountIdsQuery(timeRange), 'org62');
-  const buckets = {
-    Agentforce: new Map(),
-    'Data Cloud': new Map()
-  };
+    records.forEach((record) => {
+      const accountId = record.AccountId;
+      if (!accountId) return;
+      const tab = classifyProductTab(record.Product_Topic__r?.Name);
+      if (!tab || seen[tab].has(accountId)) return;
+      seen[tab].add(accountId);
+      buckets[tab].push({ id: accountId, name: record.Account?.Name || '' });
+    });
 
-  records.forEach((record) => {
-    const accountId = record.AccountId;
-    if (!accountId) return;
-    const productName = record.Product_Topic__r?.Name;
-    const tab = classifyProductTab(productName);
-    if (!tab) return;
-    // Map keyed by AccountId de-dupes while preserving the account name.
-    buckets[tab].set(accountId, record.Account?.Name || '');
+    console.log('[dashboard] loaded risk case accounts', {
+      timeRange,
+      agentforce: buckets.Agentforce.length,
+      dataCloud: buckets['Data Cloud'].length
+    });
+    return buckets;
   });
-
-  riskCaseAccountCache.set(timeRange, buckets);
-  console.log('[dashboard] loaded risk case accounts', {
-    timeRange,
-    agentforce: buckets.Agentforce.size,
-    dataCloud: buckets['Data Cloud'].size
-  });
-  return buckets;
 }
 
 async function resolveMomentumAccountIds(candidateIds) {
@@ -243,15 +302,17 @@ WHERE Red_Account__c IN (${idList})`);
 
 async function getScopedRiskAccountIds(tabName, scope, timeRange) {
   // Resolve the final account-ID set for the risk KPI: start from the cached
-  // org62 case IDs for the active product tab, then narrow by scope.
+  // org62 case IDs for the active product tab, then narrow by scope. The scope
+  // narrowing (OrgCS Momentum/Red lookups) is itself cached so the IDs fed into
+  // the org62 Account_ID__c IN (...) clause are reused across count + drill-down.
   const buckets = await loadRiskCaseAccounts(timeRange);
-  const baseIds = [...(buckets[tabName]?.keys() || [])];
+  const baseIds = (buckets[tabName] || []).map((entry) => entry.id);
 
   if (scope === 'momentum') {
-    return resolveMomentumAccountIds(baseIds);
+    return cacheThrough(`risk:momentumIds:${tabName}:${timeRange}`, () => resolveMomentumAccountIds(baseIds));
   }
   if (scope === 'redAccounts') {
-    return resolveRedAccountIds(baseIds);
+    return cacheThrough(`risk:redIds:${tabName}:${timeRange}`, () => resolveRedAccountIds(baseIds));
   }
   return baseIds;
 }
@@ -291,9 +352,24 @@ LIMIT ${topN}`);
   return rows.slice(0, topN);
 }
 
-async function refreshRiskKpi() {
-  // Update the "Total Risk Accounts" KPI card from the current tab / scope /
-  // time-window selection. Fails soft: the card shows an em dash on error.
+function riskCountCacheKey(tabName, scope, timeRange) {
+  return `risk:count:${tabName}:${scope}:${timeRange}`;
+}
+
+async function computeRiskCount(tabName, scope, timeRange) {
+  // Resolve scoped account IDs (cached) and count distinct risk accounts on
+  // org62 (cached). This is the only place the org62 risk object is queried.
+  const accountIds = await getScopedRiskAccountIds(tabName, scope, timeRange);
+  if (!accountIds.length) return 0;
+  return cacheThrough(riskCountCacheKey(tabName, scope, timeRange),
+    () => countDistinctRiskAccounts(accountIds));
+}
+
+// The risk KPI is LAZY: org62 risk queries run only when the user explicitly
+// clicks the Total Risk Accounts count/tab or its View Details — never on every
+// tab/scope/time change. On a normal refresh we only show an already-cached
+// value (if any); otherwise the card invites a click.
+async function refreshRiskKpi({ force = false } = {}) {
   const valueEl = document.getElementById('riskKpiValue');
   if (!valueEl) return;
 
@@ -301,16 +377,26 @@ async function refreshRiskKpi() {
   const scope = getSelectedScope();
   const timeRange = getSelectedTimeRange();
 
+  if (!force) {
+    // Passive: reflect cache only, never fire the org62 query.
+    const cached = await getCached(riskCountCacheKey(tabName, scope, timeRange));
+    if (cached !== null) {
+      valueEl.textContent = String(cached);
+      valueEl.title = '';
+    } else {
+      valueEl.textContent = '↻';
+      valueEl.title = 'Click the card to compute risk accounts (org62).';
+    }
+    return;
+  }
+
+  // Forced (user clicked the risk card): compute now.
   valueEl.textContent = '…';
   try {
-    const accountIds = await getScopedRiskAccountIds(tabName, scope, timeRange);
-    if (!accountIds.length) {
-      valueEl.textContent = '0';
-      return;
-    }
-    const count = await countDistinctRiskAccounts(accountIds);
+    const count = await computeRiskCount(tabName, scope, timeRange);
     valueEl.textContent = String(count);
-    console.log('[dashboard] risk KPI', { tabName, scope, timeRange, count, ids: accountIds.length });
+    valueEl.title = '';
+    console.log('[dashboard] risk KPI computed', { tabName, scope, timeRange, count });
   } catch (error) {
     console.error('[dashboard] refreshRiskKpi error', error);
     valueEl.textContent = '—';
@@ -328,12 +414,17 @@ async function showRiskDetails() {
 
   openDetailsDrawer('Total Risk Accounts', '<div class="drawer-section"><p>Loading risk assessment details…</p></div>');
   try {
+    // Clicking View Details is an explicit request for risk data, so compute
+    // (and cache) the KPI count too, and drop the "click to compute" hint.
+    refreshRiskKpi({ force: true });
+
     const accountIds = await getScopedRiskAccountIds(tabName, scope, timeRange);
     if (!accountIds.length) {
       drawerContent.innerHTML = '<div class="drawer-section"><p>No matching accounts for the current filters.</p></div>';
       return;
     }
-    const records = await fetchRiskDetailRows(accountIds, topN);
+    const records = await cacheThrough(`risk:detail:${tabName}:${scope}:${timeRange}:${topN}`,
+      () => fetchRiskDetailRows(accountIds, topN));
     const distinctAccounts = new Set(records.map((r) => r.Account_ID__c).filter(Boolean)).size;
     lastQueryRecords = records;
     lastQueryMeta = { queryName: 'totalRiskAccounts', orgName: 'org62' };
@@ -365,25 +456,19 @@ async function showRiskDetails() {
 // soft (card shows an em dash with the error in its tooltip).
 // ---------------------------------------------------------------------------
 
-// Cache of resolved red-account IDs keyed by `${orgName}:${tabName}`, cleared on
-// manual refresh alongside riskCaseAccountCache.
-const redAccountIdCache = new Map();
-
 async function getRedAccountIdsForCases(orgName, tabName) {
-  const key = `${orgName}:${tabName}`;
-  if (redAccountIdCache.has(key)) return redAccountIdCache.get(key);
+  // Cached in chrome.storage (1h TTL); cleared only on manual Refresh.
+  return cacheThrough(`case:redIds:${orgName}:${tabName}`, async () => {
+    // Step 1: active-org case account IDs for the current product tab (full set —
+    // resolveRedAccountIds batches its own IN queries, so no truncation here).
+    const caseRecords = await runQuery(buildAccountIdsQuery(orgName, tabName), orgName);
+    const accountIds = [...new Set(
+      caseRecords.map((record) => record.AccountId).filter(Boolean)
+    )];
 
-  // Step 1: active-org case account IDs for the current product tab (full set —
-  // resolveRedAccountIds batches its own IN queries, so no truncation here).
-  const caseRecords = await runQuery(buildAccountIdsQuery(orgName, tabName), orgName);
-  const accountIds = [...new Set(
-    caseRecords.map((record) => record.AccountId).filter(Boolean)
-  )];
-
-  // Step 2: which of those are red (Red_Account__x lives on orgcs).
-  const redIds = accountIds.length ? await resolveRedAccountIds(accountIds) : [];
-  redAccountIdCache.set(key, redIds);
-  return redIds;
+    // Step 2: which of those are red (Red_Account__x lives on orgcs).
+    return accountIds.length ? await resolveRedAccountIds(accountIds) : [];
+  });
 }
 
 // Scope resolution returns an ARRAY of WHERE predicates ("scope batches"). Most
@@ -471,13 +556,13 @@ LIMIT ${topN}`;
 
 function buildNoUpdateDetailQuery(orgName, tabName, scopeClause, topN) {
   const product = getActiveProductClause(tabName, orgName);
-  return `SELECT Id, CaseNumber, Subject, Status, Priority, OwnerId, CreatedDate
+  return `SELECT Id, CaseNumber, Subject, Status, Priority, Age_days__c, AccountId, Account.Name, OwnerId, CreatedDate
 FROM Case
 WHERE IsClosed = false
   AND ${product}${nonJpAndClause(orgName)}
   AND Id NOT IN (SELECT ParentId FROM EmailMessage WHERE MessageDate >= LAST_N_DAYS:3)
   AND Id NOT IN (SELECT ParentId FROM CaseComment WHERE CreatedDate >= LAST_N_DAYS:2)${appendScope(scopeClause)}
-ORDER BY CreatedDate ASC
+ORDER BY Age_days__c DESC NULLS LAST
 LIMIT ${topN}`;
 }
 
@@ -497,44 +582,51 @@ LIMIT ${topN}`;
 const CASE_KPI_REGISTRY = {
   'Accounts with Most Open Cases': {
     elId: 'openCasesKpiValue',
+    slug: 'openCases',
     count: (org, tab, scopeClause) => buildOpenCasesCountQuery(org, tab, scopeClause),
     detail: (org, tab, scopeClause, timeRange, topN) => buildOpenCasesDetailQuery(org, tab, scopeClause, topN)
   },
   'Sev1 Leaders': {
     elId: 'sev1KpiValue',
+    slug: 'sev1',
     count: (org, tab, scopeClause, timeRange) => buildSev1CountQuery(org, tab, timeRange, scopeClause),
     detail: (org, tab, scopeClause, timeRange, topN) => buildSev1DetailQuery(org, tab, timeRange, scopeClause, topN)
   },
   'No Update Cases': {
     elId: 'noUpdateKpiValue',
+    slug: 'noUpdate',
     count: (org, tab, scopeClause) => buildNoUpdateCountQuery(org, tab, scopeClause),
     detail: (org, tab, scopeClause, timeRange, topN) => buildNoUpdateDetailQuery(org, tab, scopeClause, topN)
   },
   'Most Escalated Accounts': {
     elId: 'escalationsKpiValue',
+    slug: 'escalations',
     count: (org, tab, scopeClause) => buildEscalationsCountQuery(org, tab, scopeClause),
     detail: (org, tab, scopeClause, timeRange, topN) => buildEscalationsDetailQuery(org, tab, scopeClause, topN)
   }
 };
 
-async function updateCountKpi(elId, orgName, kpi, tabName, scopeBatches, timeRange) {
-  // Run the KPI's count query once per scope batch and sum. Scope batches are
-  // disjoint AccountId sets (or a single all-accounts batch), so the per-batch
-  // counts add up to the true total without double-counting.
-  const el = document.getElementById(elId);
+async function updateCountKpi(kpi, orgName, tabName, scope, scopeBatches, timeRange) {
+  // Serve the KPI count from cache (1h TTL); on a miss, run the count query once
+  // per scope batch and sum. Scope batches are disjoint AccountId sets (or a
+  // single all-accounts batch), so the per-batch counts add up to the true
+  // total without double-counting.
+  const el = document.getElementById(kpi.elId);
   if (!el) return;
   el.textContent = '…';
   el.title = '';
   try {
-    let total = 0;
-    for (const scopeClause of scopeBatches) {
-      const soql = kpi.count(orgName, tabName, scopeClause, timeRange);
-      const records = await runQuery(soql, orgName);
-      total += records?.[0]?.c ?? 0;
-    }
+    const total = await cacheThrough(`case:count:${kpi.slug}:${orgName}:${tabName}:${scope}:${timeRange}`, async () => {
+      let sum = 0;
+      for (const scopeClause of scopeBatches) {
+        const records = await runQuery(kpi.count(orgName, tabName, scopeClause, timeRange), orgName);
+        sum += records?.[0]?.c ?? 0;
+      }
+      return sum;
+    });
     el.textContent = String(total);
   } catch (error) {
-    console.error('[dashboard] updateCountKpi error', { elId, error });
+    console.error('[dashboard] updateCountKpi error', { elId: kpi.elId, error });
     el.textContent = '—';
     el.title = error.message;
   }
@@ -542,6 +634,7 @@ async function updateCountKpi(elId, orgName, kpi, tabName, scopeBatches, timeRan
 
 async function refreshKpiStrip() {
   // Refresh every KPI card from the current tab / scope / time-window state.
+  // The risk KPI is passive here (cache-only) — it computes lazily on click.
   refreshRiskKpi();
 
   const orgName = chooseAuthorizedOrgName(lastAuthStatus);
@@ -570,7 +663,7 @@ async function refreshKpiStrip() {
   }
 
   Object.values(CASE_KPI_REGISTRY).forEach((kpi) => {
-    updateCountKpi(kpi.elId, orgName, kpi, tabName, scopeBatches, timeRange);
+    updateCountKpi(kpi, orgName, tabName, scope, scopeBatches, timeRange);
   });
 }
 
@@ -587,10 +680,29 @@ function rankDetailRows(detailKey, rows) {
     return rows.sort((a, b) => (b.escCases || 0) - (a.escCases || 0));
   }
   if (detailKey === 'No Update Cases') {
-    // ORDER BY CreatedDate ASC (oldest-stale first).
-    return rows.sort((a, b) => String(a.CreatedDate || '').localeCompare(String(b.CreatedDate || '')));
+    // ORDER BY Age_days__c DESC (oldest/most-aged case first).
+    return rows.sort((a, b) => (b.Age_days__c || 0) - (a.Age_days__c || 0));
   }
   return rows;
+}
+
+// Fetch and rank a Case KPI's top-N drill-down rows (cached, batched over
+// scope). Shared by the drawer drill-down and the cross-KPI overlap section.
+async function getKpiDetailRows(detailKey, orgName, tabName, scope, timeRange, topN) {
+  const kpi = CASE_KPI_REGISTRY[detailKey];
+  if (!kpi) return [];
+  return cacheThrough(`case:detail:${kpi.slug}:${orgName}:${tabName}:${scope}:${timeRange}:${topN}`, async () => {
+    const scopeBatches = await resolveScopeBatches(orgName, tabName, scope);
+    // Run the top-N detail query per scope batch, then merge. Each batch is
+    // capped at topN, so we re-rank the merged rows to get the global top-N.
+    // Scope batches are disjoint AccountId sets, so grouped rows never collide.
+    const merged = [];
+    for (const scopeClause of scopeBatches) {
+      const records = await runQuery(kpi.detail(orgName, tabName, scopeClause, timeRange, topN), orgName);
+      merged.push(...records);
+    }
+    return rankDetailRows(detailKey, merged).slice(0, topN);
+  });
 }
 
 async function showCaseKpiDetails(detailKey) {
@@ -598,7 +710,7 @@ async function showCaseKpiDetails(detailKey) {
   const kpi = CASE_KPI_REGISTRY[detailKey];
   const orgName = chooseAuthorizedOrgName(lastAuthStatus);
   if (!kpi || !orgName) {
-    openDetailsDrawer(detailKey, '<div class="drawer-section"><p>No authenticated org available. Run the connection test first.</p></div>');
+    openDetailsDrawer(detailKey, '<div class="drawer-section"><p>No authenticated org available. Open org62 / orgcs and log in.</p></div>');
     return;
   }
 
@@ -609,17 +721,7 @@ async function showCaseKpiDetails(detailKey) {
 
   openDetailsDrawer(detailKey, '<div class="drawer-section"><p>Loading details…</p></div>');
   try {
-    const scopeBatches = await resolveScopeBatches(orgName, tabName, scope);
-    // Run the top-N detail query per scope batch, then merge. Each batch is
-    // capped at topN, so we re-rank the merged rows to get the global top-N.
-    // Scope batches are disjoint AccountId sets, so grouped rows never collide.
-    let merged = [];
-    for (const scopeClause of scopeBatches) {
-      const soql = kpi.detail(orgName, tabName, scopeClause, timeRange, topN);
-      const records = await runQuery(soql, orgName);
-      merged.push(...records);
-    }
-    const ranked = rankDetailRows(detailKey, merged).slice(0, topN);
+    const ranked = await getKpiDetailRows(detailKey, orgName, tabName, scope, timeRange, topN);
     lastQueryRecords = ranked;
     lastQueryMeta = { queryName: detailKey, orgName };
     drawerContent.innerHTML = renderDrawerRecords(detailKey, ranked, lastQueryMeta);
@@ -630,39 +732,180 @@ async function showCaseKpiDetails(detailKey) {
   }
 }
 
-function buildQuery(orgName, scope, topN, timeRange) {
-  // Build the SOQL query from current dashboard state.
-  // This query is driven by:
-  // - the selected product tab (Agentforce / Data Cloud)
-  // - the selected account scope (All Accounts / Momentum / Red Accounts)
-  // - the selected time window (Last 7/30/90 days)
-  // - the current top-N selection
-  // The time range is used to support panels such as "Sev1 Leaders (Past N days)"
-  // by switching the LAST_N_DAYS clause based on user choice.
-  const tabName = getSelectedTabName();
-  const filter = getActiveProductClause(tabName, orgName);
-  const scopeFilter = getScopeFilter(scope, orgName);
+// ---------------------------------------------------------------------------
+// Cross-KPI "Top Accounts by scope" (collapsible section)
+//
+// Instead of a single hardcoded "top open cases" table, this surfaces the
+// accounts that recur across the MOST KPIs (Open Cases, Sev1, No Update,
+// Escalations) for the current tab / scope / time window. An account showing up
+// in several KPIs at once is the strongest at-risk signal. We reuse each KPI's
+// cached top-N drill-down rows, tally per-account KPI membership, rank by how
+// many KPIs each account appears in, and (optionally) ask Claude for a short
+// narrative of what the overlap means.
+// ---------------------------------------------------------------------------
 
-  const baseWhere = `WHERE IsClosed = false
-  AND ${filter}${nonJpAndClause(orgName)}
-  AND CreatedDate = LAST_N_DAYS:${timeRange}` + (scopeFilter ? `\n  AND ${scopeFilter}` : '');
+// Which KPIs are account-grouped and therefore contribute to the overlap tally.
+const CROSS_KPI_KEYS = ['Accounts with Most Open Cases', 'Sev1 Leaders', 'No Update Cases', 'Most Escalated Accounts'];
+const CROSS_KPI_SHORT = {
+  'Accounts with Most Open Cases': 'Open Cases',
+  'Sev1 Leaders': 'Sev1',
+  'No Update Cases': 'No Update',
+  'Most Escalated Accounts': 'Escalations'
+};
 
-  return `SELECT AccountId, Account.Name, COUNT(Id) openCases
-FROM Case
-${baseWhere}
-GROUP BY AccountId, Account.Name
-ORDER BY COUNT(Id) DESC
-LIMIT ${topN}`;
+function accountKeyFromRow(row) {
+  const id = row.AccountId || null;
+  const name = row.Account?.Name || row.Account_Name__c || '';
+  return { id, name };
 }
 
-function updateRefreshTime() {
-  refreshLabel.textContent = formatLocalTime(new Date().toISOString());
+async function computeCrossKpiAccounts(orgName, tabName, scope, timeRange, topN) {
+  // Pull each KPI's top-N rows (cached) and tally per-account KPI membership.
+  const perKpiRows = await Promise.all(
+    CROSS_KPI_KEYS.map((key) =>
+      getKpiDetailRows(key, orgName, tabName, scope, timeRange, topN)
+        .then((rows) => ({ key, rows }))
+        .catch((error) => {
+          console.warn('[dashboard] cross-KPI fetch failed', key, error.message);
+          return { key, rows: [] };
+        })
+    )
+  );
+
+  const byAccount = new Map();
+  perKpiRows.forEach(({ key, rows }) => {
+    // Dedupe within a KPI so one account counts a KPI at most once.
+    const seen = new Set();
+    rows.forEach((row) => {
+      const { id, name } = accountKeyFromRow(row);
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const entry = byAccount.get(id) || { id, name, kpis: new Set() };
+      if (name && !entry.name) entry.name = name;
+      entry.kpis.add(CROSS_KPI_SHORT[key] || key);
+      byAccount.set(id, entry);
+    });
+  });
+
+  return [...byAccount.values()]
+    .map((entry) => ({ id: entry.id, name: entry.name, kpis: [...entry.kpis], score: entry.kpis.size }))
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, topN);
+}
+
+function renderCrossKpiChart(accounts) {
+  const chart = document.getElementById('topAccountsChart');
+  const table = document.getElementById('topAccountsTable');
+  const tbody = document.getElementById('dashboardTableBody');
+  const summary = document.getElementById('topAccountsSummary');
+  const hint = document.getElementById('topAccountsHint');
+  if (!chart || !table || !tbody) return;
+
+  if (hint) hint.classList.add('hidden');
+
+  if (!accounts.length) {
+    chart.classList.add('hidden');
+    table.classList.add('hidden');
+    if (summary) { summary.classList.remove('hidden'); summary.textContent = 'No overlapping accounts for the current filters.'; }
+    return;
+  }
+
+  const orgName = chooseAuthorizedOrgName(lastAuthStatus);
+  const maxScore = CROSS_KPI_KEYS.length;
+
+  // Horizontal bar chart: bar width scales with how many KPIs the account hits.
+  chart.classList.remove('hidden');
+  chart.innerHTML = accounts.map((acct) => {
+    const width = Math.max(8, Math.round((acct.score / maxScore) * 100));
+    const url = orgLightningUrl(orgName, 'Account', acct.id);
+    const label = url
+      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${escapeHtml(acct.name || acct.id)}</a>`
+      : escapeHtml(acct.name || acct.id);
+    return `
+      <div class="cluster-row">
+        <div class="cluster-label" title="${escapeHtml(acct.kpis.join(', '))}">${label}</div>
+        <div class="cluster-bar-wrapper"><div class="cluster-bar" style="width:${width}%"></div></div>
+        <div class="cluster-count">${acct.score}/${maxScore}</div>
+      </div>`;
+  }).join('');
+
+  // Detail table beneath the chart.
+  table.classList.remove('hidden');
+  tbody.innerHTML = accounts.map((acct, index) => {
+    const url = orgLightningUrl(orgName, 'Account', acct.id);
+    const nameCell = url
+      ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${escapeHtml(acct.name || acct.id)}</a>`
+      : escapeHtml(acct.name || acct.id);
+    return `<tr>
+      <td>${index + 1}</td>
+      <td>${nameCell}</td>
+      <td>${acct.score} of ${maxScore} KPIs</td>
+      <td>${escapeHtml(acct.kpis.join(', '))}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function maybeRenderCrossKpiNarrative(accounts, tabName, scope) {
+  const summary = document.getElementById('topAccountsSummary');
+  if (!summary) return;
+  const apiKey = globalClaudeApiKeyInput?.value.trim();
+  if (!apiKey || !accounts.length) {
+    summary.classList.add('hidden');
+    return;
+  }
+  summary.classList.remove('hidden');
+  summary.textContent = 'Summarizing cross-KPI risk with Claude…';
+
+  const lines = accounts.map((a) => `${a.name || a.id}: appears in ${a.kpis.join(', ')}`).join('\n');
+  const userPrompt = `These accounts recur across multiple support KPIs for the ${tabName} product under the "${scope}" scope. For each account the KPIs it appears in are listed. In 2-3 short sentences, summarize which accounts are the highest cross-KPI risk and why. Be concise, no markdown. Use account names not Ids \n\n${lines}`;
+
+  chrome.runtime.sendMessage({ type: 'claudeText', apiKey, userPrompt }, (response) => {
+    if (response?.error) {
+      summary.textContent = `Cross-KPI accounts ranked by how many KPIs they appear in. (Claude summary unavailable: ${response.error})`;
+      return;
+    }
+    const text = typeof response?.result === 'string' ? response.result : formatValue(response?.result);
+    summary.textContent = text || 'Cross-KPI accounts ranked by how many KPIs they appear in.';
+  });
+}
+
+async function showTopAccountsByScope() {
+  const body = document.getElementById('topAccountsBody');
+  const summary = document.getElementById('topAccountsSummary');
+  const chart = document.getElementById('topAccountsChart');
+  const table = document.getElementById('topAccountsTable');
+  const hint = document.getElementById('topAccountsHint');
+  if (!body) return;
+
+  const orgName = chooseAuthorizedOrgName(lastAuthStatus);
+  if (!orgName) {
+    if (hint) { hint.classList.remove('hidden'); hint.textContent = 'No authenticated org. Open org62 / orgcs and log in, then retry.'; }
+    return;
+  }
+
+  const tabName = getSelectedTabName();
+  const scope = getSelectedScope();
+  const timeRange = getSelectedTimeRange();
+  const topN = getSelectedLimit();
+
+  if (chart) chart.classList.add('hidden');
+  if (table) table.classList.add('hidden');
+  if (summary) summary.classList.add('hidden');
+  if (hint) { hint.classList.remove('hidden'); hint.textContent = 'Loading cross-KPI accounts…'; }
+
+  try {
+    const accounts = await computeCrossKpiAccounts(orgName, tabName, scope, timeRange, topN);
+    renderCrossKpiChart(accounts);
+    maybeRenderCrossKpiNarrative(accounts, tabName, scope);
+  } catch (error) {
+    console.error('[dashboard] showTopAccountsByScope error', error);
+    if (hint) { hint.classList.remove('hidden'); hint.textContent = `Could not load top accounts: ${error.message}`; }
+  }
 }
 
 function updatePanelSummary(topN, timeRange) {
-  const panelTitle = document.getElementById('panelTitle');
   const panelFilters = document.getElementById('panelFilters');
-  if (!panelTitle || !panelFilters) return;
+  if (!panelFilters) return;
 
   const scopeLabelMap = {
     allAccounts: 'All Accounts',
@@ -671,8 +914,7 @@ function updatePanelSummary(topN, timeRange) {
   };
 
   const scopeLabel = scopeLabelMap[getSelectedScope()] || 'All Accounts';
-  panelTitle.textContent = 'Top accounts by open cases — Top ' + topN;
-  panelFilters.textContent = `Filters: ${getSelectedTabName()} | ${scopeLabel} | Top ${topN} | ${timeRange}d`;
+  panelFilters.textContent = `Accounts recurring across every KPI · ${getSelectedTabName()} | ${scopeLabel} | Top ${topN} | ${timeRange}d`;
 }
 
 // The dashboard refresh logic uses the currently selected time range
@@ -684,6 +926,10 @@ function loadSavedClaudeKey() {
   chrome.storage.local.get('claudeApiKey', (data) => {
     if (data?.claudeApiKey) {
       globalClaudeApiKeyInput.value = data.claudeApiKey;
+      if (claudeKeyStatus) {
+        claudeKeyStatus.textContent = '✓ Saved';
+        claudeKeyStatus.className = 'claude-key-status saved';
+      }
       console.log('[dashboard] loaded saved Claude API key');
     }
   });
@@ -695,18 +941,70 @@ function saveClaudeKey(value) {
   });
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Salesforce returns metadata on every record/relationship under `attributes`
+// (e.g. {"type":"Case","url":"/services/data/v65.0/sobjects/Case/500..."} or
+// {"type":"AggregateResult"}). None of that should be shown to the user — hide
+// the field outright, and for nested relationship objects (Account, Owner,
+// Product_Topic__r) collapse to their meaningful scalar(s).
+function displayFields(record) {
+  return Object.keys(record || {}).filter((field) => field !== 'attributes');
+}
+
 function formatValue(value) {
   if (value == null) return '';
   if (typeof value === 'object') {
-    return JSON.stringify(value);
+    // Drop the attributes blob, then render whatever scalar(s) remain.
+    const rest = { ...value };
+    delete rest.attributes;
+    const keys = Object.keys(rest);
+    if (!keys.length) return '';
+    if (keys.length === 1) return formatValue(rest[keys[0]]);
+    return keys.map((key) => formatValue(rest[key])).filter(Boolean).join(' · ');
   }
-  return value;
+  return String(value);
 }
 
-function setLoadingState(isLoading) {
-  if (isLoading) {
-    dashboardTableBody.innerHTML = '<tr><td colspan="5">Refreshing data…</td></tr>';
+// Pull the sObject type + record Id out of a record's `attributes.url`
+// (…/sobjects/Case/500Hx00000uIOBhIAO), falling back to record.Id.
+function recordSObjectInfo(record) {
+  const url = record?.attributes?.url;
+  if (!url) return null;
+  const id = url.split('/').pop();
+  return { type: record.attributes.type, id };
+}
+
+function orgLightningUrl(orgName, type, id) {
+  const base = getOrgBaseUrl(orgName);
+  if (!base || !type || !id) return null;
+  return `${base}/lightning/r/${type}/${id}/view`;
+}
+
+// Render one cell's value as HTML, hyperlinking record identifiers (case
+// numbers, account ids) back to the originating org when we can resolve a link.
+function formatCell(field, value, record, meta) {
+  const orgName = meta?.orgName;
+  if (value == null || value === '') return '';
+
+  if (field === 'CaseNumber') {
+    const info = recordSObjectInfo(record);
+    const url = orgLightningUrl(orgName, 'Case', info?.id || record.Id);
+    if (url) return `<a href="${url}" target="_blank" rel="noopener noreferrer">${escapeHtml(value)}</a>`;
   }
+
+  if ((field === 'AccountId' || field === 'Account_ID__c') && typeof value === 'string') {
+    const url = orgLightningUrl(orgName, 'Account', value);
+    if (url) return `<a href="${url}" target="_blank" rel="noopener noreferrer">${escapeHtml(value)}</a>`;
+  }
+
+  return escapeHtml(formatValue(value));
 }
 
 function renderClusterTrendChart(clusterData) {
@@ -874,9 +1172,9 @@ function renderDrawerRecords(title, records, meta) {
     `;
   }
 
-  const fields = Object.keys(records[0]);
+  const fields = displayFields(records[0]);
   const rows = records.slice(0, 10).map((record, index) => {
-    const rowValues = fields.map((field) => `<td>${formatValue(record[field])}</td>`).join('');
+    const rowValues = fields.map((field) => `<td>${formatCell(field, record[field], record, meta)}</td>`).join('');
     return `<tr class="drawer-row" data-index="${index}">${rowValues}</tr>`;
   }).join('');
 
@@ -905,37 +1203,11 @@ function renderDrawerRecords(title, records, meta) {
 function renderRecordDetails(record) {
   return `
     <div class="detail-summary">
-      ${Object.entries(record).map(([key, value]) => `
-        <div class="detail-line"><span class="detail-key">${key}</span><span class="detail-value">${formatValue(value)}</span></div>
+      ${displayFields(record).map((key) => `
+        <div class="detail-line"><span class="detail-key">${escapeHtml(key)}</span><span class="detail-value">${formatCell(key, record[key], record, lastQueryMeta)}</span></div>
       `).join('')}
     </div>
   `;
-}
-
-function renderQueryResult(records) {
-  dashboardTableBody.innerHTML = '';
-
-  if (!records || !Array.isArray(records) || records.length === 0) {
-    const row = document.createElement('tr');
-    row.innerHTML = '<td colspan="5">No results available.</td>';
-    dashboardTableBody.appendChild(row);
-    return;
-  }
-
-  const fields = Object.keys(records[0]);
-  dashboardTableHeader.innerHTML = `<tr>${fields.map(field => `<th>${field}</th>`).join('')}</tr>`;
-
-  records.slice(0, 20).forEach((record, index) => {
-    const row = document.createElement('tr');
-    row.innerHTML = fields.map(field => `<td>${formatValue(record[field])}</td>`).join('');
-    row.classList.add('dashboard-row');
-    row.dataset.index = index;
-    row.addEventListener('click', () => {
-      const detailHtml = renderRecordDetails(record);
-      openDetailsDrawer(`Row ${index + 1} details`, detailHtml);
-    });
-    dashboardTableBody.appendChild(row);
-  });
 }
 
 function getSampleClusterCases() {
@@ -1012,50 +1284,6 @@ function runQuery(soql, org) {
   });
 }
 
-function finishRefresh(records, meta, startTime) {
-  const latencyMs = Math.round(performance.now() - startTime);
-  statusLatency.textContent = `Latency: ${latencyMs} ms`;
-  lastQueryRecords = records;
-  lastQueryMeta = meta;
-  renderQueryResult(records);
-  updateRefreshTime();
-}
-
-function failRefresh(error, startTime) {
-  const latencyMs = Math.round(performance.now() - startTime);
-  statusLatency.textContent = `Latency: ${latencyMs} ms`;
-  dashboardTableBody.innerHTML = `<tr><td colspan="5">Query error: ${error.message}</td></tr>`;
-  lastQueryRecords = [];
-  lastQueryMeta = null;
-}
-
-async function refreshRedAccounts(orgName, tabName, topN, startTime) {
-  // Two-step Red Accounts flow:
-  //   1. Collect AccountIds of matching cases on the active org.
-  //   2. Look up red-account status on the orgcs Red_Account__x external object,
-  //      batched across IN(...) chunks so no account IDs are dropped.
-  console.log('[dashboard] refreshRedAccounts step 1', { orgName, tabName });
-
-  const caseRecords = await runQuery(buildAccountIdsQuery(orgName, tabName), orgName);
-  const accountIds = [...new Set(
-    caseRecords.map((record) => record.AccountId).filter(Boolean)
-  )];
-
-  if (!accountIds.length) {
-    finishRefresh([], { queryName: 'redAccounts', orgName }, startTime);
-    return;
-  }
-
-  console.log('[dashboard] refreshRedAccounts step 2', { accountIdCount: accountIds.length });
-  // Red_Account__x lives on orgcs; batch the IN(...) lookups and merge.
-  const redRecords = await runBatchedInQuery(accountIds, 'orgcs', (idList) => `SELECT Red_Account__c, Name__c, Days_Red__c, Issue__c, DisplayUrl
-FROM Red_Account__x
-WHERE Red_Account__c IN (${idList})`);
-  // Global top-N by Days_Red__c desc after merging batches.
-  redRecords.sort((a, b) => (b.Days_Red__c || 0) - (a.Days_Red__c || 0));
-  finishRefresh(redRecords.slice(0, topN), { queryName: 'redAccounts', orgName }, startTime);
-}
-
 // Guards against multiple overlapping "open tab + poll for login" loops.
 let awaitingLogin = false;
 
@@ -1089,7 +1317,8 @@ function ensureOrgTabsAndRetry(orgs, attempts = 20) {
         remaining -= 1;
         if (remaining <= 0) {
           awaitingLogin = false;
-          dashboardTableBody.innerHTML = '<tr><td colspan="5">Still no session. Log in to org62 / orgcs, then click Refresh data.</td></tr>';
+          const hint = document.getElementById('topAccountsHint');
+          if (hint) { hint.classList.remove('hidden'); hint.textContent = 'Still no session. Log in to org62 / orgcs, then click Refresh data.'; }
           return;
         }
         setTimeout(poll, 3000);
@@ -1100,76 +1329,91 @@ function ensureOrgTabsAndRetry(orgs, attempts = 20) {
 }
 
 function refreshData() {
-  const startTime = performance.now();
-
   const orgName = chooseAuthorizedOrgName(lastAuthStatus);
   if (!orgName) {
     // No authenticated org — open both org tabs so the user can log in, then
     // retry automatically once a session appears.
-    dashboardTableBody.innerHTML = '<tr><td colspan="5">No authenticated org. Opening org62 / orgcs — log in, then this will retry automatically…</td></tr>';
+    const hint = document.getElementById('topAccountsHint');
+    if (hint) { hint.classList.remove('hidden'); hint.textContent = 'No authenticated org. Opening org62 / orgcs — log in, then this will retry automatically…'; }
     ensureOrgTabsAndRetry(['org62', 'orgcs']);
     return;
   }
 
-  const scope = getSelectedScope();
-  const tabName = getSelectedTabName();
   const topN = getSelectedLimit();
   const timeRange = getSelectedTimeRange();
   updatePanelSummary(topN, timeRange);
-  setLoadingState(true);
 
   // Refresh the whole KPI strip (risk + case counts). Each card reacts to the
   // same tab / scope / time-window selection.
   refreshKpiStrip();
 
-  if (scope === 'redAccounts') {
-    refreshRedAccounts(orgName, tabName, topN, startTime).catch((error) => {
-      console.error('[dashboard] refreshRedAccounts error', error);
-      failRefresh(error, startTime);
-    });
-    return;
+  // The cross-KPI "Top Accounts" section is on-demand (collapsible). Only
+  // recompute it if the user currently has it expanded; otherwise leave it
+  // collapsed so a tab/scope switch doesn't fire four KPI queries unprompted.
+  const body = document.getElementById('topAccountsBody');
+  if (body && !body.classList.contains('hidden')) {
+    showTopAccountsByScope();
   }
 
-  const soql = buildQuery(orgName, scope, topN, timeRange);
-  console.log('[dashboard] refreshData', { orgName, scope, topN, timeRange, soqlPreview: soql.slice(0, 120) });
-
-  runQuery(soql)
-    .then((records) => finishRefresh(records, { queryName: scope, orgName }, startTime))
-    .catch((error) => {
-      console.error('[dashboard] refreshData error', error);
-      failRefresh(error, startTime);
-    });
+  refreshLastRefreshedLabel();
 }
 
 function setupEventHandlers() {
-  testConnectionButton.addEventListener('click', () => {
-    console.log('[dashboard] testConnection clicked');
-    const startTime = performance.now();
-    chrome.runtime.sendMessage({ type: 'runConnectionTest' }, (response) => {
-      const latencyMs = Math.round(performance.now() - startTime);
-      console.log('[dashboard] runConnectionTest response', response, 'latencyMs', latencyMs);
-      updateAuthStatusDisplay(response || {}, latencyMs);
-      updateRefreshTime();
-    });
-  });
-
-  refreshDataButton.addEventListener('click', () => {
-    console.log('[dashboard] refreshData clicked');
-    // Manual refresh should bypass the load-once caches and re-pull.
-    riskCaseAccountCache.clear();
-    redAccountIdCache.clear();
+  refreshDataButton.addEventListener('click', async () => {
+    console.log('[dashboard] refreshData clicked — full refresh, clearing cache');
+    // Manual refresh is the ONLY path that clears the 1h cache and re-pulls.
+    await clearCache();
+    if (refreshLabel) refreshLabel.textContent = '—';
     refreshData();
   });
 
-  globalClaudeApiKeyInput.addEventListener('input', () => {
+  // Explicit save via button (or Enter). Typing marks the key "unsaved" so the
+  // user knows a click is needed — no more silent-autosave confusion.
+  function commitClaudeKey() {
     const key = globalClaudeApiKeyInput.value.trim();
     saveClaudeKey(key);
+    if (claudeKeyStatus) {
+      claudeKeyStatus.textContent = key ? '✓ Saved' : 'Cleared';
+      claudeKeyStatus.className = 'claude-key-status saved';
+    }
+  }
+  saveClaudeKeyButton?.addEventListener('click', commitClaudeKey);
+  globalClaudeApiKeyInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); commitClaudeKey(); }
+  });
+  globalClaudeApiKeyInput.addEventListener('input', () => {
+    if (claudeKeyStatus) {
+      claudeKeyStatus.textContent = 'Unsaved';
+      claudeKeyStatus.className = 'claude-key-status unsaved';
+    }
+  });
+
+  toggleTopAccountsButton?.addEventListener('click', () => {
+    const body = document.getElementById('topAccountsBody');
+    if (!body) return;
+    const willShow = body.classList.contains('hidden');
+    body.classList.toggle('hidden', !willShow);
+    toggleTopAccountsButton.setAttribute('aria-expanded', String(willShow));
+    toggleTopAccountsButton.textContent = willShow ? 'Hide top accounts' : 'Show top accounts by scope';
+    if (willShow) showTopAccountsByScope();
   });
 
   issueClustersButton.addEventListener('click', () => {
     console.log('[dashboard] issueClusters clicked');
     runIssueClustering();
   });
+
+  // Clicking the Total Risk Accounts card body (the count) forces the lazy
+  // org62 risk computation — the only other trigger is its View Details button.
+  const riskCard = document.getElementById('riskKpiValue')?.closest('.kpi-card');
+  if (riskCard) {
+    riskCard.classList.add('clickable');
+    riskCard.addEventListener('click', (event) => {
+      if (event.target.closest('.view-details-button')) return; // handled separately
+      console.log('[dashboard] risk card clicked — forcing risk compute');
+      refreshRiskKpi({ force: true });
+    });
+  }
 
   const detailButtons = document.querySelectorAll('.view-details-button');
   detailButtons.forEach((button) => {
@@ -1213,6 +1457,10 @@ function setupEventHandlers() {
   drawerClose.addEventListener('click', () => {
     console.log('[dashboard] drawerClose clicked');
     closeDetailsDrawer();
+  });
+
+  drawerExpand?.addEventListener('click', () => {
+    detailDrawer.classList.toggle('expanded');
   });
 
   drawerOverlay.addEventListener('click', () => {
@@ -1267,11 +1515,13 @@ window.addEventListener('DOMContentLoaded', () => {
     if (response) {
       updateAuthStatusDisplay(response);
       // If a session is already authorized, load data immediately so the KPI
-      // strip and table populate without waiting for a manual refresh.
+      // strip and table populate without waiting for a manual refresh. Cached
+      // data (within its 1h TTL) is served without re-querying.
       if (chooseAuthorizedOrgName(response)) {
         refreshData();
       }
     }
   });
-  updateRefreshTime();
+  // Show the "last refreshed at" from any cached data left from a prior session.
+  refreshLastRefreshedLabel();
 });

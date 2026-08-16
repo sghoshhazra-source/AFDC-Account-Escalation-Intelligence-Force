@@ -276,6 +276,27 @@ async function fetchClaudeClusters(apiKey, cases) {
   return result;
 }
 
+// Generic single-prompt Claude call (returns prose, not the clustering JSON).
+// Used by the cross-KPI "Top Accounts" narrative.
+async function fetchClaudeText(apiKey, systemPrompt, userPrompt) {
+  const response = await fetch('https://eng-ai-model-gateway.sfproxy.devx-preprod.aws-esvc1-useast2.aws.sfdc.cl/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: 'claude-sonnet-4-20250514',
+      messages: [
+        { role: 'system', content: systemPrompt || 'You are a concise support-operations analyst. Reply in plain prose, no markdown.' },
+        { role: 'user', content: userPrompt }
+      ]
+    })
+  });
+  const json = await response.json();
+  return json?.choices?.[0]?.message?.content ?? json?.completion ?? JSON.stringify(json);
+}
+
 async function isTabOpen(urlPatterns) {
   const tabs = await chrome.tabs.query({ url: urlPatterns });
   return tabs.length > 0;
@@ -449,6 +470,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ error: error.message });
       }
     })();
+    return true;
+  }
+
+  if (message?.type === 'claudeText') {
+    const { apiKey, systemPrompt, userPrompt } = message;
+    if (!apiKey) {
+      sendResponse({ error: 'Claude API key is required.' });
+      return true;
+    }
+    if (!userPrompt) {
+      sendResponse({ error: 'A prompt is required.' });
+      return true;
+    }
+    fetchClaudeText(apiKey, systemPrompt, userPrompt)
+      .then((result) => sendResponse({ result }))
+      .catch((error) => sendResponse({ error: error.message }));
     return true;
   }
 
